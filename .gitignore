@@ -1,0 +1,7 @@
+# Go
+*.exe
+*.part
+/installer/DiavloCord-Installer.exe
+*.log
+.DS_Store
+/dist/
