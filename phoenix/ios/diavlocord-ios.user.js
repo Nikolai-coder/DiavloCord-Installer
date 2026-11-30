@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DiavloCord (tema) - iOS
 // @namespace    diavlo
-// @version      1.1.0
+// @version      1.2.0
 // @description  Tema chill de DiavloCord en Discord web. SOLO aspecto: NO toca el audio, el micro ni las llamadas.
 // @match        https://discord.com/*
 // @match        https://*.discord.com/*
@@ -89,14 +89,32 @@
         } catch (_) {}
     }
 
+    // Marca visible: barra carmesí fina arriba del todo. Prueba que el script corre
+    // (y le da un toque DiavloCord). Solo un <div>, nada de audio.
+    function marker() {
+        try {
+            if (!document.body) return;
+            var b = document.getElementById("dvl-ios-bar");
+            if (!b) {
+                b = document.createElement("div");
+                b.id = "dvl-ios-bar";
+                b.style.cssText = "position:fixed;top:0;left:0;right:0;height:4px;z-index:2147483647;"
+                    + "background:linear-gradient(90deg,#e8384f,#ff6b5e);pointer-events:none;";
+                document.body.appendChild(b);
+            }
+        } catch (_) {}
+    }
+
     function start() {
         ensureStyle();
         if (!document.body) { setTimeout(start, 200); return; }
+        marker();
         // Observer barato y coalescido: solo trabaja si aparece "Equicord".
         var pending = false, sawEqui = false;
         function runPass() {
             pending = false;
             ensureStyle();
+            marker();
             if (sawEqui) { sawEqui = false; renameEquicord(document.body); }
         }
         function schedule() {
