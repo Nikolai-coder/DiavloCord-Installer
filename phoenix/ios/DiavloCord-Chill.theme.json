@@ -1,0 +1,48 @@
+{
+  "name": "DiavloCord Chill",
+  "description": "Tema oscuro carmesi, chill y ligero. Por Diavlo. Para mods de Discord movil (Bunny / Revenge / WebCord / LumiCord, spec Vendetta).",
+  "authors": [{ "name": "Diavlo" }],
+  "spec": 2,
+  "semanticColors": {
+    "BACKGROUND_PRIMARY": ["#121216", "#121216"],
+    "BACKGROUND_SECONDARY": ["#0d0d10", "#0d0d10"],
+    "BACKGROUND_SECONDARY_ALT": ["#0d0d10", "#0d0d10"],
+    "BACKGROUND_TERTIARY": ["#08080a", "#08080a"],
+    "BACKGROUND_FLOATING": ["#0d0d10", "#0d0d10"],
+    "BACKGROUND_NESTED_FLOATING": ["#0d0d10", "#0d0d10"],
+    "BACKGROUND_MOBILE_PRIMARY": ["#121216", "#121216"],
+    "BACKGROUND_MOBILE_SECONDARY": ["#0d0d10", "#0d0d10"],
+    "BG_BASE_PRIMARY": ["#121216", "#121216"],
+    "BG_BASE_SECONDARY": ["#0d0d10", "#0d0d10"],
+    "BG_BASE_TERTIARY": ["#08080a", "#08080a"],
+    "CARD_PRIMARY_BG": ["#16161c", "#16161c"],
+    "CARD_SECONDARY_BG": ["#0d0d10", "#0d0d10"],
+    "CHAT_BACKGROUND": ["#121216", "#121216"],
+    "MODAL_BACKGROUND": ["#0d0d10", "#0d0d10"],
+    "HEADER_PRIMARY": ["#f4ede6", "#f4ede6"],
+    "HEADER_SECONDARY": ["#c9c2cc", "#c9c2cc"],
+    "TEXT_NORMAL": ["#e7e2ec", "#e7e2ec"],
+    "TEXT_MUTED": ["#9aa0ab", "#9aa0ab"],
+    "TEXT_LINK": ["#ff6b5e", "#ff6b5e"],
+    "TEXT_BRAND": ["#ff6b5e", "#ff6b5e"],
+    "INTERACTIVE_NORMAL": ["#c9c2cc", "#c9c2cc"],
+    "INTERACTIVE_HOVER": ["#f4ede6", "#f4ede6"],
+    "INTERACTIVE_ACTIVE": ["#ffffff", "#ffffff"],
+    "INTERACTIVE_MUTED": ["#55505a", "#55505a"],
+    "BACKGROUND_MODIFIER_HOVER": ["#ffffff0a", "#ffffff0a"],
+    "BACKGROUND_MODIFIER_SELECTED": ["#e8384f26", "#e8384f26"],
+    "BUTTON_SECONDARY_BACKGROUND": ["#18181d", "#18181d"],
+    "CONTROL_BRAND_FOREGROUND": ["#ff6b5e", "#ff6b5e"]
+  },
+  "rawColors": {
+    "BRAND_500": "#e8384f",
+    "BRAND_530": "#cf2f45",
+    "BRAND_560": "#cf2f45",
+    "BRAND_600": "#b8283b",
+    "BRAND_630": "#b8283b"
+  },
+  "plus": {
+    "version": "0",
+    "mentionLineColor": "#e8384f"
+  }
+}
