@@ -20,7 +20,7 @@
     // Sin panel de pago: las features vienen ENCENDIDAS y se pueden apagar desde el
     // botón flotante de abajo. Se guardan en localStorage del propio cliente.
     const KEY = "diavlocord.settings";
-    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false };
+    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false, glass: false };
     function load() {
         try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); }
         catch (_) { return Object.assign({}, DEF); }
@@ -95,6 +95,23 @@
         if (!S.lowCpu || lcFull()) { if (el) el.remove(); return; }
         if (!el) { el = document.createElement("style"); el.id = LOWCPU_ID; (document.head || document.documentElement).appendChild(el); }
         if (el.textContent !== LOWCPU_CSS) el.textContent = LOWCPU_CSS;
+    }
+
+    // Glass (blur): cristal esmerilado en superficies flotantes (menús, popouts, modales) y en
+    // nuestros propios paneles. Si backdrop-filter no está, solo se ve traslúcido (no rompe nada).
+    // OJO: el blur gasta GPU; por eso es opcional y apagado por defecto.
+    const GLASS_ID = "diavlocord-glass";
+    const GLASS_CSS = "[class*='menu-'],[class*='popout'],[class*='modal-'],[class*='layerContainer'] [class*='layer'],"
+        + "[class*='tooltip'],#dvl-pop,#dvl-eq{backdrop-filter:blur(20px) saturate(1.25) !important;"
+        + "-webkit-backdrop-filter:blur(20px) saturate(1.25) !important;}"
+        + "[class*='menu-'],[class*='popout'],[class*='modal-'],[class*='tooltip']{background-color:rgba(13,13,16,.70) !important;"
+        + "border:1px solid rgba(255,255,255,.08) !important;}"
+        + "#dvl-pop,#dvl-eq{background-color:rgba(13,13,16,.78) !important;}";
+    function applyGlass() {
+        let el = document.getElementById(GLASS_ID);
+        if (!S.glass || lcFull()) { if (el) el.remove(); return; }
+        if (!el) { el = document.createElement("style"); el.id = GLASS_ID; (document.head || document.documentElement).appendChild(el); }
+        if (el.textContent !== GLASS_CSS) el.textContent = GLASS_CSS;
     }
 
     // ------------------------------------------------- helpers de Discord (flux)
@@ -396,6 +413,14 @@
         pop.appendChild(toggleRow("Voz HD estéreo", "Micro en estéreo, 48 kHz y 510 kbps. Se aplica al reconectar a la voz.", "stereoVoice"));
         pop.appendChild(toggleRow("Purga de memoria", "Libera caché a los 60 s sin foco. No toca voz ni cámara.", "earlyPurge"));
         pop.appendChild(toggleRow("Bajo consumo", "Recorta animaciones y transiciones. Mantiene la CPU baja y plana en reposo. Si algo se ve raro, apágalo.", "lowCpu"));
+        pop.appendChild(toggleRow("Glass (blur)", "Cristal esmerilado en paneles y menús. Bonito, pero gasta GPU: va contra el bajo consumo.", "glass"));
+        // Botón visible para abrir el EQ (por si F4 no llega en algún entorno).
+        const eqBtn = document.createElement("button");
+        eqBtn.textContent = "🎛  Abrir EQ  (F4)";
+        eqBtn.style.cssText = "width:100%;margin-top:12px;padding:10px;border:none;border-radius:10px;cursor:pointer;"
+            + "background:#e8384f;color:#fff;font-weight:700;font-size:13px;font-family:inherit;";
+        eqBtn.addEventListener("click", function () { if (window.__dvlEqToggle) window.__dvlEqToggle(); else alert("El EQ no está cargado en esta versión. Recompila/actualiza DiavloCord."); });
+        pop.appendChild(eqBtn);
         btn.addEventListener("click", () => { pop.style.display = pop.style.display === "none" ? "block" : "none"; });
         document.body.appendChild(btn);
         document.body.appendChild(pop);
@@ -405,6 +430,7 @@
     function applyAll() {
         applyChillTheme();
         applyLowCpu();
+        applyGlass();
         applyEarlyPurge();
         applyVoice();
     }
