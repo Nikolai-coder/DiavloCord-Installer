@@ -89,6 +89,18 @@
     function buildGraph(stream) {
         var Ctx = window.AudioContext || window.webkitAudioContext;
         var ctx = new Ctx({ sampleRate: 48000 });
+        // CLAVE: un AudioContext puede arrancar "suspended" y entonces NO pasa audio
+        // (el micro saldría MUDO). Lo reanudamos y lo mantenemos reanudado.
+        var resume = function () { try { if (ctx.state === "suspended" && ctx.resume) ctx.resume(); } catch (_) {} };
+        resume();
+        try { ctx.onstatechange = resume; } catch (_) {}
+        // Insurance: reanudar el contexto vivo al primer gesto del usuario (clic/tecla),
+        // porque Chromium a veces exige interacción para que el audio fluya.
+        if (!window.__dvlResumeHooked) {
+            window.__dvlResumeHooked = true;
+            var g = function () { try { if (live && live.ctx && live.ctx.state === "suspended" && live.ctx.resume) live.ctx.resume(); } catch (_) {} };
+            ["pointerdown", "keydown", "click"].forEach(function (ev) { try { window.addEventListener(ev, g, true); } catch (_) {} });
+        }
         var src = ctx.createMediaStreamSource(stream);
         var dest = ctx.createMediaStreamDestination();
         var filters = [];
@@ -116,6 +128,13 @@
         makeup.connect(dest);
         live = { ctx: ctx, src: src, dest: dest, filters: filters, comp: comp, makeup: makeup };
         var out = dest.stream;
+        // Seguridad: si por lo que sea no hay pista de audio de salida, devolvemos el micro
+        // CRUDO para que nunca te quedes mudo en la llamada.
+        if (!out || !out.getAudioTracks || out.getAudioTracks().length === 0) {
+            try { ctx.close(); } catch (_) {}
+            live = null;
+            return stream;
+        }
         try { stream.getVideoTracks().forEach(function (t) { out.addTrack(t); }); } catch (_) {}
         return out;
     }
