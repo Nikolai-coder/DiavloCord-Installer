@@ -66,3 +66,29 @@ cargo tauri icon ..\..\..\assets\diavlocord-512.png
 
 Proyecto de referencia del mismo enfoque (Rust + WebView + plugins), por si quieres mirar
 cómo resuelven lo de los plugins: **Dorion** (open source).
+
+## Consumo: la verdad (y qué se ha afinado)
+
+"Es Rust, debería gastar menos" — en parte sí, en parte no:
+
+- **Disco y RAM: sí baja.** No empaqueta Chromium (usa el WebView2 del sistema) → el binario
+  pesa pocos MB, y suele usar menos RAM y menos procesos que Electron.
+- **CPU de la interfaz: la manda WebView2 (Chromium), no el Rust.** Pintar la UI animada de
+  Discord cuesta casi lo mismo que en cualquier cliente Chromium. El Rust no abarata ese pintado.
+
+Palancas reales que ya trae este cliente para bajar/aplanar la CPU:
+
+- **"Bajo consumo" ENCENDIDO por defecto** (recorta animaciones/transiciones). Es lo que más
+  aplana la CPU en reposo. Se puede apagar en el panel ⚙️ (abajo-izquierda).
+- **Vigilante del DOM optimizado**: no hace trabajo caro con cada mensaje (antes causaba picos).
+- **Flags de WebView2**: `--enable-low-end-device-mode` y desactivar Translate/MediaRouter.
+
+### Medir de verdad (reposo, con el canal quieto)
+
+```powershell
+Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
+  Measure-Object WorkingSet64 -Sum |
+  % { "RAM WebView2: {0} MB" -f [math]::round($_.Sum/1MB) }
+```
+Para CPU, mira el proceso **msedgewebview2** en el Administrador de tareas con la ventana
+quieta (sin GIFs ni escribir). Si sube sin parar en reposo, dímelo con el número y seguimos.

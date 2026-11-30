@@ -19,6 +19,15 @@ const DIAVLO_EQ: &str = include_str!("../resources/diavlocord-eq.js");
 // UA de Chrome de escritorio: evita que Discord web diga "navegador no compatible".
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
+// Pre-script: en Phoenix dejamos "Bajo consumo" (menos animaciones) ENCENDIDO por defecto,
+// porque es lo que más baja y aplana la CPU en un motor Chromium. El usuario puede apagarlo
+// en el panel (F4 no; el panel ⚙️). Solo fija el valor por defecto si no lo había tocado.
+const DIAVLO_PRE: &str = "try{var k='diavlocord.settings';var s=JSON.parse(localStorage.getItem(k)||'{}');if(s.lowCpu===undefined){s.lowCpu=true;localStorage.setItem(k,JSON.stringify(s));}}catch(e){}";
+
+// Argumentos del WebView2 (Chromium) para gastar menos: modo de equipo flojo + sin
+// traductor/overlays que no usamos. No tocamos el autoplay para no romper el audio de la voz.
+const WEBVIEW_ARGS: &str = "--enable-low-end-device-mode --disable-features=Translate,MediaRouter,OptimizationHints";
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -32,6 +41,8 @@ fn main() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(940.0, 560.0)
                 .user_agent(UA)
+                .additional_browser_args(WEBVIEW_ARGS)
+                .initialization_script(DIAVLO_PRE)
                 .initialization_script(DIAVLO_UI)
                 .initialization_script(DIAVLO_EQ)
                 .build()?;
