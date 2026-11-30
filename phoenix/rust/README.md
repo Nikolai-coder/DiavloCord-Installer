@@ -92,3 +92,19 @@ Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
 ```
 Para CPU, mira el proceso **msedgewebview2** en el Administrador de tareas con la ventana
 quieta (sin GIFs ni escribir). Si sube sin parar en reposo, dímelo con el número y seguimos.
+
+## Plugins (Shelter)
+
+El Phoenix de Rust ahora inyecta **[Shelter](https://github.com/uwu/shelter)** (de uwu), un
+cargador de plugins ligero pensado para clientes de Discord a medida como este. Un WebView
+no trae Vencord/Equicord; Shelter le da **sistema de plugins + ajustes** dentro del Phoenix.
+
+- El bundle oficial (`shelter.js`) va embebido en `resources/` e inyectado al arrancar.
+- Tras recompilar, en Discord debería aparecer la sección de **Shelter** en Ajustes.
+- **Honesto:** su catálogo de plugins es **más pequeño** que el de Vencord/Equicord. Y cargar
+  plugins externos por URL puede chocar con la CSP de Discord en un WebView; si algún plugin
+  no carga, dímelo y le añadimos el relajado de CSP (cambio más grande en el lado Rust).
+- No embarca ningún plugin: tú eliges cuáles añadir desde su panel.
+
+Si quieres el ecosistema de plugins completo (Equicord) y el selector de pantalla bonito de
+Discord, ésos van en el **DiavloCord normal** (Electron), no en el Phoenix.

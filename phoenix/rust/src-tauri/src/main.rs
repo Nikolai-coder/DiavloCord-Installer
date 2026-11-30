@@ -11,6 +11,10 @@
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+// Shelter (uwu/shelter): cargador de plugins pensado para clientes de Discord a medida.
+// Le da al Phoenix un sistema de plugins + ajustes, que un WebView no trae de serie.
+// Bundle oficial de https://github.com/uwu/shelter-builds, embebido tal cual.
+const SHELTER: &str = include_str!("../resources/shelter.js");
 // La misma capa DiavloCord que usa el instalador, embebida en el binario.
 const DIAVLO_UI: &str = include_str!("../resources/diavlocord-ui.js");
 // EQ paramétrico + compresor (Web Audio), se abre con F4.
@@ -42,6 +46,7 @@ fn main() {
                 .min_inner_size(940.0, 560.0)
                 .user_agent(UA)
                 .additional_browser_args(WEBVIEW_ARGS)
+                .initialization_script(SHELTER)
                 .initialization_script(DIAVLO_PRE)
                 .initialization_script(DIAVLO_UI)
                 .initialization_script(DIAVLO_EQ)
