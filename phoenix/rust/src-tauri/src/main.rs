@@ -13,6 +13,8 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 // La misma capa DiavloCord que usa el instalador, embebida en el binario.
 const DIAVLO_UI: &str = include_str!("../resources/diavlocord-ui.js");
+// EQ paramétrico + compresor (Web Audio), se abre con F4.
+const DIAVLO_EQ: &str = include_str!("../resources/diavlocord-eq.js");
 
 // UA de Chrome de escritorio: evita que Discord web diga "navegador no compatible".
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
@@ -31,6 +33,7 @@ fn main() {
                 .min_inner_size(940.0, 560.0)
                 .user_agent(UA)
                 .initialization_script(DIAVLO_UI)
+                .initialization_script(DIAVLO_EQ)
                 .build()?;
             Ok(())
         })

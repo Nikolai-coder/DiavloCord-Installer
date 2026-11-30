@@ -20,7 +20,7 @@
     // Sin panel de pago: las features vienen ENCENDIDAS y se pueden apagar desde el
     // botón flotante de abajo. Se guardan en localStorage del propio cliente.
     const KEY = "diavlocord.settings";
-    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false };
+    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false };
     function load() {
         try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); }
         catch (_) { return Object.assign({}, DEF); }
@@ -81,6 +81,20 @@
         if (!S.chillTheme || lcFull()) { if (el) el.remove(); return; }
         if (!el) { el = document.createElement("style"); el.id = CHILL_ID; (document.head || document.documentElement).appendChild(el); }
         if (el.textContent !== CHILL_CSS) el.textContent = CHILL_CSS;
+    }
+
+    // Bajo consumo: recorta animaciones y transiciones (truco estándar de "reduced motion").
+    // Es el mayor factor para que la CPU se quede baja y PLANA en reposo, porque corta el
+    // repintado continuo de la interfaz. Opcional; si algo se ve raro, se apaga.
+    const LOWCPU_ID = "diavlocord-lowcpu";
+    const LOWCPU_CSS = "*,*::before,*::after{animation-duration:.001ms !important;animation-delay:0s !important;"
+        + "animation-iteration-count:1 !important;transition-duration:.001ms !important;transition-delay:0s !important;"
+        + "scroll-behavior:auto !important;}";
+    function applyLowCpu() {
+        let el = document.getElementById(LOWCPU_ID);
+        if (!S.lowCpu || lcFull()) { if (el) el.remove(); return; }
+        if (!el) { el = document.createElement("style"); el.id = LOWCPU_ID; (document.head || document.documentElement).appendChild(el); }
+        if (el.textContent !== LOWCPU_CSS) el.textContent = LOWCPU_CSS;
     }
 
     // ------------------------------------------------- helpers de Discord (flux)
@@ -164,14 +178,26 @@
                 const orig = md.getUserMedia.bind(md);
                 md.getUserMedia = function (c) {
                     try {
-                        if (stereoOn() && c && c.audio) {
+                        const eqOn = !!(window.__dvlEqOn && window.__dvlEqOn());
+                        if ((stereoOn() || eqOn) && c && c.audio) {
                             const a = (typeof c.audio === "object" && c.audio) ? c.audio : {};
-                            a.channelCount = 2; a.sampleRate = 48000;
+                            if (stereoOn()) a.channelCount = 2;
+                            a.sampleRate = 48000;
+                            // Micro limpio para que el EQ/estéreo trabajen sobre señal sin procesar de Discord.
                             a.echoCancellation = false; a.noiseSuppression = false; a.autoGainControl = false;
                             c.audio = a;
                         }
                     } catch (_) {}
-                    return orig(c);
+                    const p = orig(c);
+                    if (!p || typeof p.then !== "function") return p;
+                    // Si el EQ DiavloCord está activo, procesa el micro por Web Audio antes de Discord.
+                    // Si algo falla, devuelve el micro crudo: la voz nunca se rompe por el EQ.
+                    return p.then(function (stream) {
+                        try {
+                            if (window.__dvlProcessStream && c && c.audio) return window.__dvlProcessStream(stream);
+                        } catch (_) {}
+                        return stream;
+                    });
                 };
             }
         } catch (_) {}
@@ -369,6 +395,7 @@
         pop.appendChild(toggleRow("Voz RAW", "Perfil Estudio: sin supresión, sin eco, sin ganancia automática.", "rawVoice"));
         pop.appendChild(toggleRow("Voz HD estéreo", "Micro en estéreo, 48 kHz y 510 kbps. Se aplica al reconectar a la voz.", "stereoVoice"));
         pop.appendChild(toggleRow("Purga de memoria", "Libera caché a los 60 s sin foco. No toca voz ni cámara.", "earlyPurge"));
+        pop.appendChild(toggleRow("Bajo consumo", "Recorta animaciones y transiciones. Mantiene la CPU baja y plana en reposo. Si algo se ve raro, apágalo.", "lowCpu"));
         btn.addEventListener("click", () => { pop.style.display = pop.style.display === "none" ? "block" : "none"; });
         document.body.appendChild(btn);
         document.body.appendChild(pop);
@@ -377,6 +404,7 @@
     // ---------------------------------------------------------------- aplicar todo
     function applyAll() {
         applyChillTheme();
+        applyLowCpu();
         applyEarlyPurge();
         applyVoice();
     }
@@ -388,16 +416,40 @@
         buildPanel();
         if (!window.__dvlObsHooked) {
             window.__dvlObsHooked = true;
+            // Vigilante del DOM MUY barato: el churn normal del chat (mensajes nuevos, etc.)
+            // no dispara nada caro. Solo agendamos trabajo si de verdad apareció texto
+            // "Equicord" para renombrar, y la rebranding de la barra se coalesce a 1 pasada
+            // como mucho por segundo. Antes se hacía en cada mutación -> picos de CPU al
+            // escribir o recibir mensajes. Esto lo mata.
+            let pending = false, sawEqui = false;
+            const runPass = () => {
+                pending = false;
+                try { brandTitleBar(); } catch (_) {}
+                if (sawEqui) { sawEqui = false; try { renameEquicord(document.body); } catch (_) {} }
+            };
+            const schedule = () => {
+                if (pending) return;
+                pending = true;
+                const ric = window.requestIdleCallback || function (f) { return setTimeout(f, 800); };
+                try { ric(runPass, { timeout: 1200 }); } catch (_) { setTimeout(runPass, 800); }
+            };
             try {
                 const mo = new MutationObserver((muts) => {
-                    for (const m of muts) for (const nd of m.addedNodes) if (nd.nodeType === 1) renameEquicord(nd);
-                    brandTitleBar();
+                    for (let i = 0; i < muts.length; i++) {
+                        const added = muts[i].addedNodes;
+                        for (let j = 0; j < added.length; j++) {
+                            const nd = added[j];
+                            if (nd.nodeType !== 1) continue;
+                            const t = nd.textContent;
+                            if (t && t.length < 4000 && t.indexOf("Equicord") !== -1) sawEqui = true;
+                        }
+                    }
+                    schedule();
                 });
                 mo.observe(document.body, { childList: true, subtree: true });
             } catch (_) {}
             renameEquicord(document.body);
             brandTitleBar();
-            setInterval(brandTitleBar, 4000);
         }
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

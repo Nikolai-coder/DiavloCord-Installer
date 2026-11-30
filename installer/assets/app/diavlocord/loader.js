@@ -66,7 +66,9 @@ try {
 // ---- Marca e inyeccion de la interfaz ----
 const ICO = path.join(DIR, "diavlocord.ico");
 let UI_CODE = "";
+let EQ_CODE = "";
 try { UI_CODE = fs.readFileSync(path.join(DIR, "diavlocord-ui.js"), "utf8"); } catch (e) { log("no UI: " + e); }
+try { EQ_CODE = fs.readFileSync(path.join(DIR, "diavlocord-eq.js"), "utf8"); } catch (e) { log("no EQ: " + e); }
 try { app.setAppUserModelId("com.diavlo.diavlocord"); } catch (_) {}
 
 function brandWindow(win) {
@@ -75,8 +77,8 @@ function brandWindow(win) {
     try { if (fs.existsSync(ICO)) win.setIcon(nativeImage.createFromPath(ICO)); } catch (_) {}
     const wc = win.webContents;
     const inject = () => {
-        if (!UI_CODE) return;
-        try { wc.executeJavaScript(UI_CODE, false).catch(() => {}); } catch (_) {}
+        if (UI_CODE) { try { wc.executeJavaScript(UI_CODE, false).catch(() => {}); } catch (_) {} }
+        if (EQ_CODE) { try { wc.executeJavaScript(EQ_CODE, false).catch(() => {}); } catch (_) {} }
     };
     try {
         wc.on("dom-ready", inject);
