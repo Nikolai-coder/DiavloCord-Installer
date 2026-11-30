@@ -58,6 +58,16 @@ func selftest() {
 	check(!exists(filepath.Join(res, "app")), "desinstalar quita app/")
 	check(!exists(filepath.Join(base, "Discord", "app-1.0.9256", "diavlocord-modo.txt")), "desinstalar quita el modo")
 
+	// Phoenix (base ligera): elegir el .exe de Vesktop y que el tema esté embebido.
+	setup := pickVesktopSetup([]ghAsset{
+		{Name: "Vesktop-1.5.3-win.zip", URL: "u1"},
+		{Name: "Vesktop Setup 1.5.3.exe.blockmap", URL: "u2"},
+		{Name: "Vesktop Setup 1.5.3.exe", URL: "u3"},
+	})
+	check(setup.URL == "u3", "Phoenix: elige el Setup .exe de Vesktop")
+	themeData, errT := assets.ReadFile("assets/DiavloCord-Chill.theme.css")
+	check(errT == nil && contains(themeData, "@name DiavloCord Chill"), "Phoenix: tema chill embebido")
+
 	fmt.Println("SELFTEST OK")
 }
 

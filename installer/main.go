@@ -6,6 +6,7 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -24,6 +26,7 @@ var assets embed.FS
 
 const equicordURL = "https://github.com/Equicord/Equicord/releases/latest/download/desktop.asar"
 const discordSetupURL = "https://discord.com/api/downloads/distributions/app/installers/latest?channel=stable&platform=win&arch=x64"
+const vesktopAPI = "https://api.github.com/repos/Vencord/Vesktop/releases/latest"
 
 func step(s string)     { fmt.Println("STEP:" + s) }
 func progress(s string) { fmt.Println("PROGRESS:" + s) }
@@ -38,6 +41,8 @@ func main() {
 	switch mode {
 	case "--install":
 		runInstall(false)
+	case "--install-phoenix":
+		runInstallPhoenix()
 	case "--repair":
 		runInstall(true)
 	case "--uninstall":
@@ -276,6 +281,103 @@ func ensureDiscord() string {
 		}
 	}
 	return ""
+}
+
+// ---------- Phoenix (base ligera: Vesktop) ----------
+
+type ghAsset struct {
+	Name string `json:"name"`
+	URL  string `json:"browser_download_url"`
+}
+type ghRelease struct {
+	TagName string    `json:"tag_name"`
+	Assets  []ghAsset `json:"assets"`
+}
+
+// pickVesktopSetup elige el .exe de instalacion de Windows entre los assets.
+func pickVesktopSetup(as []ghAsset) ghAsset {
+	re := regexp.MustCompile(`(?i)setup.*\.exe$`)
+	for _, a := range as {
+		if strings.Contains(strings.ToLower(a.Name), ".blockmap") {
+			continue
+		}
+		if re.MatchString(a.Name) {
+			return a
+		}
+	}
+	for _, a := range as {
+		n := strings.ToLower(a.Name)
+		if strings.HasSuffix(n, ".exe") && !strings.Contains(n, ".blockmap") {
+			return a
+		}
+	}
+	return ghAsset{}
+}
+
+// writePhoenixTheme deja el tema DiavloCord en la carpeta de temas de Vesktop.
+func writePhoenixTheme() (string, error) {
+	appdata := os.Getenv("APPDATA")
+	if appdata == "" {
+		return "", fmt.Errorf("no encuentro APPDATA")
+	}
+	dir := filepath.Join(appdata, "vesktop", "themes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	data, err := assets.ReadFile("assets/DiavloCord-Chill.theme.css")
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, "DiavloCord-Chill.theme.css")
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
+// runInstallPhoenix: monta la base ligera (Vesktop) + tema DiavloCord.
+func runInstallPhoenix() {
+	if runtime.GOOS != "windows" {
+		fail("Phoenix solo para Windows por ahora")
+	}
+	step("Buscando la ultima version de Vesktop")
+	client := &http.Client{Timeout: time.Minute}
+	req, _ := http.NewRequest("GET", vesktopAPI, nil)
+	req.Header.Set("User-Agent", "DiavloCord-Installer")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := client.Do(req)
+	if err != nil {
+		fail("No pude consultar Vesktop (internet?): " + err.Error())
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		fail(fmt.Sprintf("GitHub respondio %d", resp.StatusCode))
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		fail("Error leyendo la respuesta: " + err.Error())
+	}
+	var rel ghRelease
+	if err := json.Unmarshal(body, &rel); err != nil {
+		fail("Respuesta de GitHub no valida: " + err.Error())
+	}
+	asset := pickVesktopSetup(rel.Assets)
+	if asset.URL == "" {
+		fail("No encontre el instalador de Vesktop en " + rel.TagName)
+	}
+	step("Descargando Vesktop " + rel.TagName)
+	tmp := filepath.Join(os.TempDir(), "VesktopSetup-DiavloCord.exe")
+	if err := download(asset.URL, tmp, 1000000); err != nil {
+		fail("Fallo la descarga de Vesktop: " + err.Error())
+	}
+	step("Instalando Vesktop (silencioso)")
+	_ = exec.Command(tmp, "/S").Run() // NSIS puede devolver codigos raros; seguimos
+	step("Dejando el tema DiavloCord Chill")
+	if _, err := writePhoenixTheme(); err != nil {
+		done("Vesktop instalado. El tema no se puso solo (" + err.Error() + "); actívalo en Vesktop > Ajustes > Temas.")
+		return
+	}
+	done("Listo. Abre Vesktop y activa 'DiavloCord Chill' en Ajustes > Temas.")
 }
 
 func runInstall(repair bool) {
