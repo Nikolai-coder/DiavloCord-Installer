@@ -1,0 +1,21 @@
+[package]
+name = "diavlocord-phoenix"
+version = "0.1.0"
+description = "DiavloCord Phoenix — cliente ligero (Rust + WebView del sistema)"
+authors = ["Diavlo"]
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+# Binario pequeño en release.
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

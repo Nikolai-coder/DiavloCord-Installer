@@ -70,6 +70,24 @@ Edita `diavlocord-modo.txt` (en la carpeta de Discord) y escribe una palabra:
 
 Reinicia DiavloCord para aplicarlo.
 
+### 🔥 DiavloCord Phoenix (beta)
+
+Para gastar **aún menos** que Electron. Son variantes experimentales en la carpeta
+[`phoenix/`](phoenix/), aparte del instalador normal:
+
+- **`phoenix/light`** — base **Vesktop** (cliente de Discord ligero y libre) + el tema
+  chill de DiavloCord. Mucha **menos RAM y disco** que el Discord oficial. Instalador:
+  `DiavloCord-Phoenix-Installer.exe` (descarga Vesktop y deja el tema puesto). Esta
+  variante trae el **tema**; la voz HD estéreo y RAW siguen en el instalador normal.
+- **`phoenix/rust`** — el de verdad *"de Electron a Rust"*: proyecto **Tauri 2** que usa
+  el **WebView del sistema** (sin empaquetar Chromium), con la capa DiavloCord inyectada
+  (tema + voz HD estéreo). Se compila en tu PC con `cargo tauri build`
+  (ver [`phoenix/rust/README.md`](phoenix/rust/README.md)). **Experimental**: sin probar
+  todavía, la voz puede variar, y no se promete "0 fallos" hasta ejecutarlo.
+
+> No se puede convertir el Discord oficial en Rust (es cerrado). Phoenix cambia la **base**
+> por una más ligera; no es el mismo Discord con otro motor.
+
 ### ⚠️ Aviso
 
 Discord no permite oficialmente los clientes modificados. Es muy común y poca gente tiene
@@ -130,6 +148,24 @@ Edit `diavlocord-modo.txt` (in the Discord folder) with one word:
 - **`normal`** — vanilla Discord, no savings.
 
 Restart DiavloCord to apply.
+
+### 🔥 DiavloCord Phoenix (beta)
+
+To use **even less** than Electron. Experimental variants in the [`phoenix/`](phoenix/)
+folder, separate from the normal installer:
+
+- **`phoenix/light`** — **Vesktop** base (a light, free Discord client) + the DiavloCord
+  chill theme. Far **less RAM and disk** than official Discord. Installer:
+  `DiavloCord-Phoenix-Installer.exe` (downloads Vesktop and drops the theme in). This
+  variant ships the **theme**; HD stereo and RAW voice stay in the normal installer.
+- **`phoenix/rust`** — the real *"Electron to Rust"*: a **Tauri 2** project using the
+  **system WebView** (no bundled Chromium), with the DiavloCord layer injected (theme +
+  HD stereo voice). You build it on your PC with `cargo tauri build`
+  (see [`phoenix/rust/README.md`](phoenix/rust/README.md)). **Experimental**: untested so
+  far, voice may differ, and no "zero bugs" promise until it's actually run.
+
+> You can't turn official Discord into Rust (it's closed-source). Phoenix swaps the **base**
+> for a lighter one; it isn't the same Discord with a different engine.
 
 ### ⚠️ Notice
 

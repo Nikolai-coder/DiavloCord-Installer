@@ -1,0 +1,405 @@
+/*
+ * DiavloCord UI  —  capa de interfaz para la versión de amigos.
+ *
+ * Código propio de DiavloCord (MIT). NO contiene nada del panel de voz de pago
+ * ni de ningún producto con licencia: solo usa las APIs públicas de Discord de
+ * escritorio (Electron + WebRTC del navegador) y las de Equicord/Vencord cuando
+ * están presentes. Features: marca DiavloCord, tema "chill", voz RAW, voz HD
+ * estéreo y purga de memoria temprana. Todo tolerante a fallos: si algo no está,
+ * no rompe nada.
+ */
+(() => {
+    "use strict";
+    if (window.__diavlocordUi) return;
+    window.__diavlocordUi = true;
+
+    // ---------------------------------------------------------------- marca
+    const DIAVLO_MARK_SVG = '<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="dvlmk" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#fbf4ee"/><stop offset="1" stop-color="#f1c9b6"/></linearGradient></defs><g transform="translate(512 548)"><path d="M 10 -206 A 206 206 0 1 0 10 206 A 165 206 0 1 1 10 -206 Z" fill="url(#dvlmk)"/><path d="M -128 -150 q -58 -74 -18 -150 q 2 80 64 116 q -26 14 -46 34 z" fill="url(#dvlmk)"/><path d="M 86 -168 q 40 -84 108 -112 q -50 56 -36 128 q -36 -18 -72 -16 z" fill="url(#dvlmk)"/><circle cx="92" cy="24" r="27" fill="#e8384f"/></g></svg>';
+
+    // --------------------------------------------------------- ajustes (locales)
+    // Sin panel de pago: las features vienen ENCENDIDAS y se pueden apagar desde el
+    // botón flotante de abajo. Se guardan en localStorage del propio cliente.
+    const KEY = "diavlocord.settings";
+    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false };
+    function load() {
+        try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); }
+        catch (_) { return Object.assign({}, DEF); }
+    }
+    function save(s) {
+        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {}
+    }
+    let S = load();
+    // Compatibilidad: los hooks de voz/purga leen este global.
+    window.__diavlocordSettings = S;
+
+    function lcArg(flag) {
+        try { return window.DiscordNative.processUtils.getMainArgvSync().indexOf(flag) !== -1; }
+        catch (_) { return false; }
+    }
+    const lcFull = () => lcArg("--diavlocord-stock");
+
+    // --------------------------------------------------------------- tema chill
+    const CHILL_ID = "diavlocord-chill";
+    const CHILL_CSS = `
+.theme-dark.theme-dark, .theme-darker.theme-darker, .theme-midnight.theme-midnight, .theme-onyx.theme-onyx {
+  --dvl-bg-0: #08080a; --dvl-bg-1: #0d0d10; --dvl-bg-2: #121216; --dvl-bg-3: #18181d; --dvl-bg-4: #1f1f25;
+  --dvl-accent: #e8384f; --dvl-accent-hi: #ff6b5e; --dvl-accent-soft: rgba(232, 56, 79, 0.14);
+  --background-primary: var(--dvl-bg-2);
+  --background-secondary: var(--dvl-bg-1);
+  --background-secondary-alt: var(--dvl-bg-1);
+  --background-tertiary: var(--dvl-bg-0);
+  --background-floating: var(--dvl-bg-1);
+  --background-nested-floating: var(--dvl-bg-1);
+  --channeltextarea-background: var(--dvl-bg-3);
+  --modal-background: var(--dvl-bg-1);
+  --modal-footer-background: var(--dvl-bg-0);
+  --background-base-lowest: var(--dvl-bg-0);
+  --background-base-lower: var(--dvl-bg-1);
+  --background-base-low: var(--dvl-bg-2);
+  --background-surface-high: var(--dvl-bg-3);
+  --background-surface-higher: var(--dvl-bg-4);
+  --background-surface-highest: var(--dvl-bg-4);
+  --chat-background-default: var(--dvl-bg-2);
+  --background-modifier-hover: rgba(255, 255, 255, 0.035);
+  --background-modifier-active: rgba(255, 255, 255, 0.055);
+  --background-modifier-selected: var(--dvl-accent-soft);
+  --brand-500: var(--dvl-accent);
+  --brand-560: #cf2f45;
+  --brand-600: #b8283b;
+  --brand-experiment: var(--dvl-accent);
+  --text-link: var(--dvl-accent-hi);
+  --control-brand-foreground: var(--dvl-accent-hi);
+  --control-brand-foreground-new: var(--dvl-accent-hi);
+  --scrollbar-thin-thumb: rgba(255, 255, 255, 0.08);
+  --scrollbar-auto-thumb: rgba(255, 255, 255, 0.08);
+  --scrollbar-auto-track: transparent;
+}
+::selection { background: rgba(232, 56, 79, 0.35); }
+`;
+    function applyChillTheme() {
+        let el = document.getElementById(CHILL_ID);
+        if (!S.chillTheme || lcFull()) { if (el) el.remove(); return; }
+        if (!el) { el = document.createElement("style"); el.id = CHILL_ID; (document.head || document.documentElement).appendChild(el); }
+        if (el.textContent !== CHILL_CSS) el.textContent = CHILL_CSS;
+    }
+
+    // ------------------------------------------------- helpers de Discord (flux)
+    function flux() {
+        try {
+            const W = window.Vencord && window.Vencord.Webpack;
+            return (W && W.Common && W.Common.FluxDispatcher) || (W && W.common && W.common.FluxDispatcher) || null;
+        } catch (_) { return null; }
+    }
+    let noiseStoreRef = null, noiseTries = 0;
+    function noiseStore() {
+        if (noiseStoreRef || noiseTries >= 3) return noiseStoreRef;
+        noiseTries++;
+        try {
+            const W = window.Vencord && window.Vencord.Webpack;
+            noiseStoreRef = (W && W.Common && W.Common.MediaEngineStore)
+                || (W && typeof W.findStore === "function" ? W.findStore("MediaEngineStore") : null) || null;
+        } catch (_) { noiseStoreRef = null; }
+        return noiseStoreRef;
+    }
+
+    // ------------------------------------------------------------ voz HD estéreo
+    // Discord de escritorio usa WebRTC del navegador. Forzamos Opus a estéreo, 48 kHz
+    // y máxima tasa de bits en la negociación (SDP), y pedimos el micro en 2 canales
+    // sin procesado. Es el método estándar de los mods. NO es 7.1: la voz en Discord
+    // es mono/estéreo como mucho; estéreo HD es el tope sin perder calidad.
+    const STEREO_BR = 510000;
+    function patchOpusFmtp(sdp) {
+        if (!sdp || typeof sdp !== "string") return sdp;
+        const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
+        const pt = m ? m[1] : null;
+        return sdp.replace(/a=fmtp:(\d+) ([^\r\n]*)/g, (line, p, params) => {
+            const isOpus = (pt && p === pt) || /useinbandfec=1/.test(params);
+            if (!isOpus) return line;
+            let x = params;
+            if (!/stereo=1/.test(x)) x += ";stereo=1";
+            if (!/sprop-stereo=1/.test(x)) x += ";sprop-stereo=1";
+            if (/maxaveragebitrate=/.test(x)) x = x.replace(/maxaveragebitrate=\d+/, "maxaveragebitrate=" + STEREO_BR);
+            else x += ";maxaveragebitrate=" + STEREO_BR;
+            return "a=fmtp:" + p + " " + x;
+        });
+    }
+    const stereoOn = () => !!(S && S.stereoVoice);
+    function installStereo() {
+        if (window.__dvlStereoHooked) return;
+        window.__dvlStereoHooked = true;
+        try {
+            const RP = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+            if (RP && RP.prototype && !RP.prototype.__dvlStereo) {
+                RP.prototype.__dvlStereo = true;
+                const sld = RP.prototype.setLocalDescription;
+                if (typeof sld === "function") {
+                    RP.prototype.setLocalDescription = function (desc, ...rest) {
+                        try { if (stereoOn() && desc && desc.sdp) desc = { type: desc.type, sdp: patchOpusFmtp(desc.sdp) }; } catch (_) {}
+                        try {
+                            if (desc && desc.sdp && /m=audio/.test(desc.sdp)) {
+                                window.__dvlVoiceProof = { stereo: /stereo=1/.test(desc.sdp), ts: Date.now() };
+                                showProof();
+                            }
+                        } catch (_) {}
+                        return sld.call(this, desc, ...rest);
+                    };
+                }
+                for (const name of ["createOffer", "createAnswer"]) {
+                    const orig = RP.prototype[name];
+                    if (typeof orig !== "function") continue;
+                    RP.prototype[name] = function (...a) {
+                        const pr = orig.apply(this, a);
+                        return (pr && pr.then) ? pr.then((d) => {
+                            try { if (stereoOn() && d && d.sdp) return { type: d.type, sdp: patchOpusFmtp(d.sdp) }; } catch (_) {}
+                            return d;
+                        }) : pr;
+                    };
+                }
+            }
+        } catch (_) {}
+        try {
+            const md = navigator.mediaDevices;
+            if (md && md.getUserMedia && !md.__dvlStereo) {
+                md.__dvlStereo = true;
+                const orig = md.getUserMedia.bind(md);
+                md.getUserMedia = function (c) {
+                    try {
+                        if (stereoOn() && c && c.audio) {
+                            const a = (typeof c.audio === "object" && c.audio) ? c.audio : {};
+                            a.channelCount = 2; a.sampleRate = 48000;
+                            a.echoCancellation = false; a.noiseSuppression = false; a.autoGainControl = false;
+                            c.audio = a;
+                        }
+                    } catch (_) {}
+                    return orig(c);
+                };
+            }
+        } catch (_) {}
+    }
+
+    // Prueba visible: aviso flotante abajo-izquierda cuando se negocia una conexión de voz.
+    let proofTimer = null;
+    function showProof() {
+        try {
+            const p = window.__dvlVoiceProof;
+            if (!p) return;
+            let el = document.getElementById("dvl-proof");
+            if (!el) {
+                el = document.createElement("div");
+                el.id = "dvl-proof";
+                el.style.cssText = "position:fixed;left:14px;bottom:14px;z-index:99999;padding:9px 13px;border-radius:10px;"
+                    + "background:#16161c;border:1px solid rgba(255,255,255,.08);font-size:12px;font-weight:700;"
+                    + "font-family:inherit;box-shadow:0 8px 24px rgba(0,0,0,.45);transition:opacity .3s;";
+                document.body.appendChild(el);
+            }
+            el.textContent = p.stereo ? "DiavloCord · Voz ESTÉREO HD (stereo=1)" : "DiavloCord · Voz mono";
+            el.style.color = p.stereo ? "#67e29a" : "#e7b36b";
+            el.style.opacity = "1";
+            if (proofTimer) clearTimeout(proofTimer);
+            proofTimer = setTimeout(() => { try { el.style.opacity = "0"; } catch (_) {} }, 6000);
+        } catch (_) {}
+    }
+    try { installStereo(); } catch (_) {}
+
+    // ------------------------------------------------------- purga de memoria temprana
+    // Discord vacía las caches de la página 5 min tras perder el foco; aquí, a los 60 s,
+    // una vez, si sigue sin foco. No toca voz ni cámara (van por el módulo nativo).
+    const PURGE_AFTER_MS = 60000;
+    let purgeTimer = null, purgeHooked = false;
+    const purgeWanted = () => !!(S && S.earlyPurge) && !lcFull() && !lcArg("--diavlocord-no-early-purge");
+    function purgeCancel() { if (purgeTimer) { clearTimeout(purgeTimer); purgeTimer = null; } }
+    function purgeSoon() {
+        purgeCancel();
+        if (!purgeWanted()) return;
+        purgeTimer = setTimeout(() => {
+            purgeTimer = null;
+            if (!purgeWanted() || document.hasFocus()) return;
+            try { window.DiscordNative.processUtils.purgeMemory(); } catch (_) {}
+        }, PURGE_AFTER_MS);
+    }
+    function purgeVis() { if (document.hidden) purgeSoon(); else if (document.hasFocus()) purgeCancel(); }
+    function applyEarlyPurge() {
+        const on = purgeWanted();
+        if (on && !purgeHooked) {
+            window.addEventListener("blur", purgeSoon);
+            window.addEventListener("focus", purgeCancel);
+            document.addEventListener("visibilitychange", purgeVis);
+            purgeHooked = true;
+            if (!document.hasFocus()) purgeSoon();
+        } else if (!on && purgeHooked) {
+            window.removeEventListener("blur", purgeSoon);
+            window.removeEventListener("focus", purgeCancel);
+            document.removeEventListener("visibilitychange", purgeVis);
+            purgeHooked = false;
+            purgeCancel();
+        }
+    }
+
+    // ------------------------------------------------------------------- voz RAW
+    // Perfil de entrada "Estudio" de Discord (sin supresión, sin eco, sin ganancia
+    // automática) y sin el procesado de audio del sistema. Solo manda algo si hace
+    // falta: al aplicar, cada 15 s y al entrar en voz.
+    let rawTimer = null, rawProfileTries = 0, noiseTimer = null;
+    function applyVoice() {
+        if (noiseTimer) { clearInterval(noiseTimer); noiseTimer = null; }
+        if (S.forceNoiseOff) {
+            const kick = () => {
+                try {
+                    const d = flux(); if (!d) return;
+                    const st = noiseStore();
+                    const isOn = (fn) => !st || typeof st[fn] !== "function" || !!st[fn]();
+                    if (isOn("getNoiseSuppression")) d.dispatch({ type: "AUDIO_SET_NOISE_SUPPRESSION", enabled: false });
+                    if (isOn("getNoiseCancellation")) d.dispatch({ type: "AUDIO_SET_NOISE_CANCELLATION", enabled: false });
+                } catch (_) {}
+            };
+            kick();
+            noiseTimer = setInterval(kick, 15000);
+            window.__dvlNoiseKick = kick;
+        }
+        if (rawTimer) { clearInterval(rawTimer); rawTimer = null; }
+        if (S.rawVoice && !lcFull()) {
+            const rawKick = () => {
+                try {
+                    const d = flux(); const st = noiseStore();
+                    if (!d || !st) return;
+                    const hasProfile = typeof st.getActiveInputProfile === "function";
+                    if (hasProfile && rawProfileTries < 3) {
+                        if (st.getActiveInputProfile() !== "STUDIO") {
+                            rawProfileTries++;
+                            d.dispatch({ type: "AUDIO_SET_ACTIVE_INPUT_PROFILE", inputProfile: "STUDIO" });
+                        } else { rawProfileTries = 0; }
+                    } else {
+                        if (typeof st.getEchoCancellation === "function" && st.getEchoCancellation())
+                            d.dispatch({ type: "AUDIO_SET_ECHO_CANCELLATION", enabled: false });
+                        if (typeof st.getAutomaticGainControl === "function" && st.getAutomaticGainControl())
+                            d.dispatch({ type: "AUDIO_SET_AUTOMATIC_GAIN_CONTROL", enabled: false });
+                    }
+                    if (typeof st.getBypassSystemInputProcessing === "function" && !st.getBypassSystemInputProcessing())
+                        d.dispatch({ type: "AUDIO_SET_BYPASS_SYSTEM_INPUT_PROCESSING", bypassEnabled: true });
+                } catch (_) {}
+            };
+            rawKick();
+            rawTimer = setInterval(rawKick, 15000);
+            window.__dvlRawKick = rawKick;
+        }
+        // Reaplicar al (re)conectar a voz.
+        if (!window.__dvlVoiceHooked) {
+            try {
+                const d = flux();
+                if (d && typeof d.subscribe === "function") {
+                    window.__dvlVoiceHooked = true;
+                    const later = () => setTimeout(() => {
+                        if (S.rawVoice && window.__dvlRawKick) window.__dvlRawKick();
+                        if (S.forceNoiseOff && window.__dvlNoiseKick) window.__dvlNoiseKick();
+                    }, 700);
+                    d.subscribe("RTC_CONNECTION_STATE", later);
+                    d.subscribe("VOICE_CHANNEL_SELECT", later);
+                }
+            } catch (_) {}
+        }
+    }
+
+    // ------------------------------------------------- renombrar Equicord -> DiavloCord
+    function renameOne(n) {
+        if (!n || n.nodeType !== 1 || n.childElementCount !== 0 || !n.textContent) return;
+        const t = n.textContent.trim();
+        if (t === "Equicord") n.textContent = "DiavloCord";
+        else if (t === "Equicord Settings") n.textContent = "DiavloCord Settings";
+    }
+    function renameEquicord(root) {
+        try {
+            if (!root || root.nodeType !== 1) return;
+            renameOne(root);
+            const nodes = root.querySelectorAll ? root.querySelectorAll('[class*="item_"], [class*="header_"], [class*="title_"], h2, div, span') : [];
+            for (const n of nodes) renameOne(n);
+        } catch (_) {}
+    }
+
+    // ---------------------------------- marca en la barra de título (arriba-izquierda)
+    function brandTitleBar() {
+        try {
+            const marks = document.querySelectorAll('[class*="wordmark"]');
+            for (const m of marks) {
+                if (m.__dvlBranded) continue;
+                const r = m.getBoundingClientRect();
+                if (r.top > 46 || r.left > 240 || r.width === 0) continue;
+                m.__dvlBranded = true;
+                m.innerHTML = '<span style="display:inline-flex;align-items:center;gap:7px;line-height:1;">'
+                    + '<span style="width:16px;height:16px;display:inline-block;">' + DIAVLO_MARK_SVG + '</span>'
+                    + '<span style="font-weight:700;color:#f4ede6;font-size:13px;letter-spacing:.2px;">DiavloCord</span></span>';
+                try { m.style.width = "auto"; m.style.opacity = "1"; } catch (_) {}
+            }
+        } catch (_) {}
+    }
+
+    // --------------------------------------------- botón + popup de ajustes (propio)
+    function toggleRow(label, hint, key) {
+        const wrap = document.createElement("label");
+        wrap.style.cssText = "display:flex;align-items:flex-start;gap:10px;padding:10px 4px;cursor:pointer;border-top:1px solid rgba(255,255,255,.05);";
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.checked = !!S[key];
+        cb.style.cssText = "margin-top:3px;accent-color:#e8384f;width:16px;height:16px;flex:0 0 auto;";
+        cb.addEventListener("change", () => { S[key] = cb.checked; save(S); window.__diavlocordSettings = S; applyAll(); });
+        const txt = document.createElement("div");
+        txt.innerHTML = '<div style="font-weight:600;color:#f4ede6;font-size:13px;">' + label + '</div>'
+            + '<div style="color:#9aa0ab;font-size:11px;margin-top:2px;line-height:1.35;">' + hint + '</div>';
+        wrap.appendChild(cb); wrap.appendChild(txt);
+        return wrap;
+    }
+    function buildPanel() {
+        if (document.getElementById("dvl-btn")) return;
+        const btn = document.createElement("button");
+        btn.id = "dvl-btn";
+        btn.title = "DiavloCord";
+        btn.style.cssText = "position:fixed;left:14px;bottom:54px;z-index:99998;width:38px;height:38px;border:none;"
+            + "border-radius:12px;background:#16161c;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer;padding:7px;"
+            + "border:1px solid rgba(232,56,79,.35);";
+        btn.innerHTML = DIAVLO_MARK_SVG;
+        const pop = document.createElement("div");
+        pop.id = "dvl-pop";
+        pop.style.cssText = "position:fixed;left:14px;bottom:100px;z-index:99998;width:290px;display:none;"
+            + "background:#0d0d10;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px;"
+            + "box-shadow:0 18px 50px rgba(0,0,0,.6);font-family:inherit;";
+        pop.innerHTML = '<div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;">'
+            + '<span style="width:22px;height:22px;display:inline-block;">' + DIAVLO_MARK_SVG + '</span>'
+            + '<span style="font-weight:800;color:#f4ede6;font-size:15px;">DiavloCord</span>'
+            + '<span style="margin-left:auto;color:#e8384f;font-size:10px;font-weight:700;letter-spacing:.6px;">AMIGOS</span></div>'
+            + '<div style="color:#9aa0ab;font-size:11px;margin-bottom:4px;">chill · smooth · ligero</div>';
+        pop.appendChild(toggleRow("Tema chill", "Colores oscuros y acento carmesí. Sin blur: no carga la GPU.", "chillTheme"));
+        pop.appendChild(toggleRow("Voz RAW", "Perfil Estudio: sin supresión, sin eco, sin ganancia automática.", "rawVoice"));
+        pop.appendChild(toggleRow("Voz HD estéreo", "Micro en estéreo, 48 kHz y 510 kbps. Se aplica al reconectar a la voz.", "stereoVoice"));
+        pop.appendChild(toggleRow("Purga de memoria", "Libera caché a los 60 s sin foco. No toca voz ni cámara.", "earlyPurge"));
+        btn.addEventListener("click", () => { pop.style.display = pop.style.display === "none" ? "block" : "none"; });
+        document.body.appendChild(btn);
+        document.body.appendChild(pop);
+    }
+
+    // ---------------------------------------------------------------- aplicar todo
+    function applyAll() {
+        applyChillTheme();
+        applyEarlyPurge();
+        applyVoice();
+    }
+
+    // ------------------------------------------------------------------ arranque
+    function start() {
+        if (!document.body) { setTimeout(start, 200); return; }
+        applyAll();
+        buildPanel();
+        if (!window.__dvlObsHooked) {
+            window.__dvlObsHooked = true;
+            try {
+                const mo = new MutationObserver((muts) => {
+                    for (const m of muts) for (const nd of m.addedNodes) if (nd.nodeType === 1) renameEquicord(nd);
+                    brandTitleBar();
+                });
+                mo.observe(document.body, { childList: true, subtree: true });
+            } catch (_) {}
+            renameEquicord(document.body);
+            brandTitleBar();
+            setInterval(brandTitleBar, 4000);
+        }
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+    else start();
+})();

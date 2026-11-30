@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DiavloCord Phoenix",
+  "version": "0.1.0",
+  "identifier": "com.diavlo.diavlocord.phoenix",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Diavlo",
+    "shortDescription": "Cliente de Discord ligero (DiavloCord Phoenix)",
+    "icon": [
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

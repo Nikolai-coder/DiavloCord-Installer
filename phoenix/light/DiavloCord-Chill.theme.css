@@ -1,0 +1,41 @@
+/**
+ * @name DiavloCord Chill
+ * @description Tema oscuro carmesí, chill y ligero para DiavloCord Phoenix. Sin blur ni transparencias: no carga la GPU.
+ * @author Diavlo
+ * @version 1.0.0
+ */
+
+.theme-dark.theme-dark, .theme-darker.theme-darker, .theme-midnight.theme-midnight, .theme-onyx.theme-onyx {
+  --dvl-bg-0: #08080a; --dvl-bg-1: #0d0d10; --dvl-bg-2: #121216; --dvl-bg-3: #18181d; --dvl-bg-4: #1f1f25;
+  --dvl-accent: #e8384f; --dvl-accent-hi: #ff6b5e; --dvl-accent-soft: rgba(232, 56, 79, 0.14);
+  --background-primary: var(--dvl-bg-2);
+  --background-secondary: var(--dvl-bg-1);
+  --background-secondary-alt: var(--dvl-bg-1);
+  --background-tertiary: var(--dvl-bg-0);
+  --background-floating: var(--dvl-bg-1);
+  --background-nested-floating: var(--dvl-bg-1);
+  --channeltextarea-background: var(--dvl-bg-3);
+  --modal-background: var(--dvl-bg-1);
+  --modal-footer-background: var(--dvl-bg-0);
+  --background-base-lowest: var(--dvl-bg-0);
+  --background-base-lower: var(--dvl-bg-1);
+  --background-base-low: var(--dvl-bg-2);
+  --background-surface-high: var(--dvl-bg-3);
+  --background-surface-higher: var(--dvl-bg-4);
+  --background-surface-highest: var(--dvl-bg-4);
+  --chat-background-default: var(--dvl-bg-2);
+  --background-modifier-hover: rgba(255, 255, 255, 0.035);
+  --background-modifier-active: rgba(255, 255, 255, 0.055);
+  --background-modifier-selected: var(--dvl-accent-soft);
+  --brand-500: var(--dvl-accent);
+  --brand-560: #cf2f45;
+  --brand-600: #b8283b;
+  --brand-experiment: var(--dvl-accent);
+  --text-link: var(--dvl-accent-hi);
+  --control-brand-foreground: var(--dvl-accent-hi);
+  --control-brand-foreground-new: var(--dvl-accent-hi);
+  --scrollbar-thin-thumb: rgba(255, 255, 255, 0.08);
+  --scrollbar-auto-thumb: rgba(255, 255, 255, 0.08);
+  --scrollbar-auto-track: transparent;
+}
+::selection { background: rgba(232, 56, 79, 0.35); }
