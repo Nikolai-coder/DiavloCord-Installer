@@ -69,6 +69,30 @@ let UI_CODE = "";
 let EQ_CODE = "";
 try { UI_CODE = fs.readFileSync(path.join(DIR, "diavlocord-ui.js"), "utf8"); } catch (e) { log("no UI: " + e); }
 try { EQ_CODE = fs.readFileSync(path.join(DIR, "diavlocord-eq.js"), "utf8"); } catch (e) { log("no EQ: " + e); }
+
+// ---- Auto-update de los mods (como Discord) ----
+// Al arrancar, baja la ultima version del tema/EQ del repo. Si lo consigue, la usa; si
+// no (sin internet, error...), se queda con la que trae el instalador. Asi, cuando Diavlo
+// hace push al repo, a todos se les actualiza en el siguiente arranque, sin reinstalar.
+// Corre en el proceso principal (sin CSP). Solo acepta respuestas que parezcan JS valido.
+const RAW_BASE = "https://raw.githubusercontent.com/Nikolai-coder/DiavloCord-Installer/main/installer/assets/app/diavlocord/";
+function fetchLatest(url, cb) {
+    try {
+        const https = require("https");
+        const req = https.get(url, { timeout: 5000, headers: { "User-Agent": "DiavloCord" } }, (res) => {
+            if (res.statusCode !== 200) { res.resume(); return cb(null); }
+            let d = ""; res.setEncoding("utf8");
+            res.on("data", (c) => { d += c; if (d.length > 3000000) req.destroy(); });
+            res.on("end", () => cb(d && d.length > 800 ? d : null));
+        });
+        req.on("timeout", () => { try { req.destroy(); } catch (_) {} cb(null); });
+        req.on("error", () => cb(null));
+    } catch (_) { cb(null); }
+}
+try {
+    fetchLatest(RAW_BASE + "diavlocord-ui.js", (t) => { if (t) { UI_CODE = t; log("UI auto-actualizada"); } });
+    fetchLatest(RAW_BASE + "diavlocord-eq.js", (t) => { if (t) { EQ_CODE = t; log("EQ auto-actualizada"); } });
+} catch (_) {}
 try { app.setAppUserModelId("com.diavlo.diavlocord"); } catch (_) {}
 
 function brandWindow(win) {

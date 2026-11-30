@@ -108,3 +108,16 @@ no trae Vencord/Equicord; Shelter le da **sistema de plugins + ajustes** dentro 
 
 Si quieres el ecosistema de plugins completo (Equicord) y el selector de pantalla bonito de
 Discord, ésos van en el **DiavloCord normal** (Electron), no en el Phoenix.
+
+## Auto-update de los mods (como Discord)
+
+Al arrancar, el Phoenix baja la última versión del **tema y el EQ** (`diavlocord-ui.js` y
+`diavlocord-eq.js`) desde este repo (rama `main`). Si lo consigue, la usa; si no hay internet
+o falla, usa la que viene embebida. Así, cuando haces **push al repo**, a todos se les
+actualiza en el **siguiente arranque**, sin recompilar ni reinstalar.
+
+- Solo se auto-actualizan los **mods** (tema/EQ). El **binario** del Phoenix (código Rust) y
+  Shelter siguen siendo lo que compilaste; para cambios de esos sí hay que recompilar.
+- Corre en Rust (sin CSP), con límite de 5 s y reserva a lo embebido: nunca cuelga el arranque.
+- Confía en tu repo: ejecuta el JS que haya en `main`. Si alguien tuviera acceso a tu repo,
+  podría cambiar ese JS. Mantén la cuenta segura (2FA).

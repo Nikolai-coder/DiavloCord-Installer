@@ -11,6 +11,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Cliente HTTP minimo para el auto-update de los mods (tema/EQ) al arrancar.
+ureq = "2"
 
 # Binario pequeño en release.
 [profile.release]

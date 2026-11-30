@@ -32,6 +32,22 @@ const DIAVLO_PRE: &str = "try{var k='diavlocord.settings';var s=JSON.parse(local
 // traductor/overlays que no usamos. No tocamos el autoplay para no romper el audio de la voz.
 const WEBVIEW_ARGS: &str = "--enable-low-end-device-mode --disable-features=Translate,MediaRouter,OptimizationHints";
 
+// Auto-update de los mods: al arrancar bajamos la ultima version del tema/EQ del repo.
+// Si lo conseguimos, se usa; si no (sin internet, etc.), se usa la embebida. Asi, con un
+// push al repo, el Phoenix se actualiza solo en el siguiente arranque.
+const UI_URL: &str = "https://raw.githubusercontent.com/Nikolai-coder/DiavloCord-Installer/main/phoenix/rust/src-tauri/resources/diavlocord-ui.js";
+const EQ_URL: &str = "https://raw.githubusercontent.com/Nikolai-coder/DiavloCord-Installer/main/phoenix/rust/src-tauri/resources/diavlocord-eq.js";
+
+fn fetch(url: &str) -> Option<String> {
+    ureq::get(url)
+        .timeout(std::time::Duration::from_secs(5))
+        .call()
+        .ok()?
+        .into_string()
+        .ok()
+        .filter(|s| s.len() > 800)
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -40,6 +56,11 @@ fn main() {
                     .parse()
                     .expect("URL de Discord inválida"),
             );
+            // Auto-update: bajamos tema/EQ en paralelo (máx ~5 s); si falla, usamos lo embebido.
+            let uih = std::thread::spawn(|| fetch(UI_URL));
+            let eqh = std::thread::spawn(|| fetch(EQ_URL));
+            let ui = uih.join().ok().flatten().unwrap_or_else(|| DIAVLO_UI.to_string());
+            let eq = eqh.join().ok().flatten().unwrap_or_else(|| DIAVLO_EQ.to_string());
             WebviewWindowBuilder::new(app, "main", url)
                 .title("DiavloCord Phoenix")
                 .inner_size(1280.0, 800.0)
@@ -48,8 +69,8 @@ fn main() {
                 .additional_browser_args(WEBVIEW_ARGS)
                 .initialization_script(SHELTER)
                 .initialization_script(DIAVLO_PRE)
-                .initialization_script(DIAVLO_UI)
-                .initialization_script(DIAVLO_EQ)
+                .initialization_script(ui)
+                .initialization_script(eq)
                 .build()?;
             Ok(())
         })
