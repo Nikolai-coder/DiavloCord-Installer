@@ -217,6 +217,25 @@
                     });
                 };
             }
+            // Compartir pantalla CON sonido: pedimos audio en getDisplayMedia (si Discord no
+            // lo pedía, por eso no se oía la pantalla). Si falla con audio, reintenta SIN audio:
+            // compartir nunca se rompe. Esto NO toca el micro ni el EQ de la llamada.
+            if (md && md.getDisplayMedia && !md.__dvlDisplay) {
+                md.__dvlDisplay = true;
+                const odm = md.getDisplayMedia.bind(md);
+                md.getDisplayMedia = function (c) {
+                    let cfg;
+                    try {
+                        cfg = Object.assign({}, c || {});
+                        if (cfg.video === undefined) cfg.video = true;
+                        if (!cfg.audio) cfg.audio = true;
+                    } catch (_) { cfg = c; }
+                    let pr;
+                    try { pr = odm(cfg); } catch (_) { return odm(c || { video: true }); }
+                    if (pr && pr.catch) return pr.catch(function () { return odm(c || { video: true }); });
+                    return pr;
+                };
+            }
         } catch (_) {}
     }
 
