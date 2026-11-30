@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DiavloCord (tema) - iOS
 // @namespace    diavlo
-// @version      1.0.0
+// @version      1.1.0
 // @description  Tema chill de DiavloCord en Discord web. SOLO aspecto: NO toca el audio, el micro ni las llamadas.
 // @match        https://discord.com/*
 // @match        https://*.discord.com/*
@@ -23,41 +23,42 @@
 
     // --- tema chill (solo variables de color; sin blur, no carga la GPU) ---
     var CHILL_ID = "diavlocord-ios-chill";
+    // Forzamos las variables con !important y en selectores AMPLIOS (:root, html, body,
+    // cualquier clase theme-/app-) para que pille también la versión MÓVIL de Discord web,
+    // que usa otra estructura que la de escritorio. Si una variable no existe, no pasa nada.
     var CHILL_CSS = [
-        ".theme-dark.theme-dark, .theme-darker.theme-darker, .theme-midnight.theme-midnight, .theme-onyx.theme-onyx {",
-        "  --dvl-bg-0: #08080a; --dvl-bg-1: #0d0d10; --dvl-bg-2: #121216; --dvl-bg-3: #18181d; --dvl-bg-4: #1f1f25;",
-        "  --dvl-accent: #e8384f; --dvl-accent-hi: #ff6b5e; --dvl-accent-soft: rgba(232, 56, 79, 0.14);",
-        "  --background-primary: var(--dvl-bg-2);",
-        "  --background-secondary: var(--dvl-bg-1);",
-        "  --background-secondary-alt: var(--dvl-bg-1);",
-        "  --background-tertiary: var(--dvl-bg-0);",
-        "  --background-floating: var(--dvl-bg-1);",
-        "  --background-nested-floating: var(--dvl-bg-1);",
-        "  --channeltextarea-background: var(--dvl-bg-3);",
-        "  --modal-background: var(--dvl-bg-1);",
-        "  --modal-footer-background: var(--dvl-bg-0);",
-        "  --background-base-lowest: var(--dvl-bg-0);",
-        "  --background-base-lower: var(--dvl-bg-1);",
-        "  --background-base-low: var(--dvl-bg-2);",
-        "  --background-surface-high: var(--dvl-bg-3);",
-        "  --background-surface-higher: var(--dvl-bg-4);",
-        "  --background-surface-highest: var(--dvl-bg-4);",
-        "  --chat-background-default: var(--dvl-bg-2);",
-        "  --background-modifier-hover: rgba(255, 255, 255, 0.035);",
-        "  --background-modifier-active: rgba(255, 255, 255, 0.055);",
-        "  --background-modifier-selected: var(--dvl-accent-soft);",
-        "  --brand-500: var(--dvl-accent);",
-        "  --brand-560: #cf2f45;",
-        "  --brand-600: #b8283b;",
-        "  --brand-experiment: var(--dvl-accent);",
-        "  --text-link: var(--dvl-accent-hi);",
-        "  --control-brand-foreground: var(--dvl-accent-hi);",
-        "  --control-brand-foreground-new: var(--dvl-accent-hi);",
-        "  --scrollbar-thin-thumb: rgba(255, 255, 255, 0.08);",
-        "  --scrollbar-auto-thumb: rgba(255, 255, 255, 0.08);",
-        "  --scrollbar-auto-track: transparent;",
+        ":root, html, body, [class*=\"theme-\"], [class*=\"app-\"], [class*=\"mobile\"] {",
+        "  --dvl-accent: #e8384f !important; --dvl-accent-hi: #ff6b5e !important;",
+        "  --background-primary: #121216 !important;",
+        "  --background-secondary: #0d0d10 !important;",
+        "  --background-secondary-alt: #0d0d10 !important;",
+        "  --background-tertiary: #08080a !important;",
+        "  --background-floating: #0d0d10 !important;",
+        "  --background-nested-floating: #0d0d10 !important;",
+        "  --channeltextarea-background: #18181d !important;",
+        "  --modal-background: #0d0d10 !important;",
+        "  --modal-footer-background: #08080a !important;",
+        "  --background-base-lowest: #08080a !important;",
+        "  --background-base-lower: #0d0d10 !important;",
+        "  --background-base-low: #121216 !important;",
+        "  --background-base-medium: #18181d !important;",
+        "  --background-surface-high: #18181d !important;",
+        "  --background-surface-higher: #1f1f25 !important;",
+        "  --background-surface-highest: #1f1f25 !important;",
+        "  --chat-background-default: #121216 !important;",
+        "  --bg-overlay-app-frame: #121216 !important;",
+        "  --background-mobile-primary: #121216 !important;",
+        "  --background-mobile-secondary: #0d0d10 !important;",
+        "  --background-modifier-selected: rgba(232, 56, 79, 0.14) !important;",
+        "  --brand-500: #e8384f !important;",
+        "  --brand-560: #cf2f45 !important;",
+        "  --brand-600: #b8283b !important;",
+        "  --brand-experiment: #e8384f !important;",
+        "  --text-link: #ff6b5e !important;",
+        "  --control-brand-foreground: #ff6b5e !important;",
+        "  --control-brand-foreground-new: #ff6b5e !important;",
         "}",
-        "::selection { background: rgba(232, 56, 79, 0.35); }"
+        "::selection { background: rgba(232, 56, 79, 0.35) !important; }"
     ].join("\n");
 
     function ensureStyle() {
