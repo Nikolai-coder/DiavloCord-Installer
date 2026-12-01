@@ -50,7 +50,7 @@ memoria. Es **gratis, sin cuentas y sin claves**. Por dentro usa [Equicord](http
 ### 📥 Instalar (un clic)
 
 1. Cierra Discord del todo (icono de la bandeja → **Salir**).
-2. Descarga **`DiavloCord-Installer.exe`** de la pestaña [Releases](../../releases).
+2. Descarga **`DiavloCord-Installer.exe`**: [descarga directa](https://github.com/Nikolai-coder/DiavloCord-Installer/raw/main/dist/DiavloCord-Installer.exe) (siempre la última) o de [Releases](../../releases).
 3. Si Windows avisa («Windows protegió tu PC»), pulsa **Más información → Ejecutar de todas formas**.
    (Es porque el `.exe` no está firmado, no porque tenga nada raro.)
 4. Pulsa **Instalar DiavloCord** y espera a «DiavloCord instalado».
@@ -129,7 +129,7 @@ it's your own Discord, with upgrades.
 ### 📥 Install (one click)
 
 1. Fully close Discord (tray icon → **Quit**).
-2. Download **`DiavloCord-Installer.exe`** from [Releases](../../releases).
+2. Download **`DiavloCord-Installer.exe`**: [direct download](https://github.com/Nikolai-coder/DiavloCord-Installer/raw/main/dist/DiavloCord-Installer.exe) (always latest) or from [Releases](../../releases).
 3. If Windows warns ("Windows protected your PC"), click **More info → Run anyway**
    (it's just because the `.exe` isn't code-signed).
 4. Click **Install DiavloCord** and wait for "DiavloCord installed".
