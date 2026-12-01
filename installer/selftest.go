@@ -68,6 +68,17 @@ func selftest() {
 	themeData, errT := assets.ReadFile("assets/DiavloCord-Chill.theme.css")
 	check(errT == nil && contains(themeData, "@name DiavloCord Chill"), "Phoenix: tema chill embebido")
 
+	// Phoenix auto-update del tema: añade el link online y conserva ajustes previos de Vesktop.
+	tmpApp, _ := os.MkdirTemp("", "dvl-vesktop-")
+	defer os.RemoveAll(tmpApp)
+	os.Setenv("APPDATA", tmpApp)
+	_ = os.MkdirAll(filepath.Join(tmpApp, "vesktop", "settings"), 0o755)
+	_ = os.WriteFile(filepath.Join(tmpApp, "vesktop", "settings", "settings.json"), []byte(`{"autoUpdate":true}`), 0o644)
+	check(setVesktopOnlineTheme() == nil, "Phoenix: fija tema online sin error")
+	sb, _ := os.ReadFile(filepath.Join(tmpApp, "vesktop", "settings", "settings.json"))
+	check(contains(sb, vesktopThemeURL), "Phoenix: añade el link del tema online (auto-update)")
+	check(contains(sb, "autoUpdate"), "Phoenix: conserva ajustes previos de Vesktop")
+
 	fmt.Println("SELFTEST OK")
 }
 

@@ -28,6 +28,10 @@ const equicordURL = "https://github.com/Equicord/Equicord/releases/latest/downlo
 const discordSetupURL = "https://discord.com/api/downloads/distributions/app/installers/latest?channel=stable&platform=win&arch=x64"
 const vesktopAPI = "https://api.github.com/repos/Vencord/Vesktop/releases/latest"
 
+// Tema como "online theme": Vesktop/Vencord lo baja del repo en cada arranque, así el
+// Phoenix ligero (Vesktop) también recibe los updates del tema al reabrir.
+const vesktopThemeURL = "https://raw.githubusercontent.com/Nikolai-coder/DiavloCord-Installer/main/installer/assets/DiavloCord-Chill.theme.css"
+
 func step(s string)     { fmt.Println("STEP:" + s) }
 func progress(s string) { fmt.Println("PROGRESS:" + s) }
 func done(s string)     { fmt.Println("DONE:" + s) }
@@ -335,6 +339,44 @@ func writePhoenixTheme() (string, error) {
 	return dst, nil
 }
 
+// setVesktopOnlineTheme añade el tema DiavloCord como tema ONLINE en los ajustes de
+// Vencord dentro de Vesktop. Vencord lo baja del repo en cada arranque => auto-update.
+// Conserva el resto de ajustes que ya hubiera.
+func setVesktopOnlineTheme() error {
+	appdata := os.Getenv("APPDATA")
+	if appdata == "" {
+		return fmt.Errorf("no encuentro APPDATA")
+	}
+	dir := filepath.Join(appdata, "vesktop", "settings")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	p := filepath.Join(dir, "settings.json")
+	m := map[string]interface{}{}
+	if b, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(b, &m) // si está corrupto, partimos de vacío
+	}
+	var links []interface{}
+	if v, ok := m["enabledThemeLinks"].([]interface{}); ok {
+		links = v
+	}
+	found := false
+	for _, l := range links {
+		if s, ok := l.(string); ok && s == vesktopThemeURL {
+			found = true
+		}
+	}
+	if !found {
+		links = append(links, vesktopThemeURL)
+	}
+	m["enabledThemeLinks"] = links
+	out, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, out, 0o644)
+}
+
 // runInstallPhoenix: monta la base ligera (Vesktop) + tema DiavloCord.
 func runInstallPhoenix() {
 	if runtime.GOOS != "windows" {
@@ -372,12 +414,13 @@ func runInstallPhoenix() {
 	}
 	step("Instalando Vesktop (silencioso)")
 	_ = exec.Command(tmp, "/S").Run() // NSIS puede devolver codigos raros; seguimos
-	step("Dejando el tema DiavloCord Chill")
-	if _, err := writePhoenixTheme(); err != nil {
-		done("Vesktop instalado. El tema no se puso solo (" + err.Error() + "); actívalo en Vesktop > Ajustes > Temas.")
+	step("Poniendo el tema DiavloCord con auto-update")
+	_, _ = writePhoenixTheme() // respaldo local (por si quieres activarlo a mano)
+	if err := setVesktopOnlineTheme(); err != nil {
+		done("Vesktop instalado. Añade el tema ONLINE a mano en Ajustes > Temas: " + vesktopThemeURL)
 		return
 	}
-	done("Listo. Abre Vesktop y activa 'DiavloCord Chill' en Ajustes > Temas.")
+	done("Listo. Tema DiavloCord puesto como tema ONLINE: se auto-actualiza al reabrir Vesktop. Si no se ve, Ajustes > Temas y activa el online.")
 }
 
 func runInstall(repair bool) {
