@@ -20,7 +20,7 @@
     // Sin panel de pago: las features vienen ENCENDIDAS y se pueden apagar desde el
     // botón flotante de abajo. Se guardan en localStorage del propio cliente.
     const KEY = "diavlocord.settings";
-    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false, glass: false, videoFix: true };
+    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false, glass: false, videoFix: true, fakeId: "" };
     function load() {
         try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); }
         catch (_) { return Object.assign({}, DEF); }
@@ -835,6 +835,190 @@
         videoDiag().then((t) => { ta.value = t; }, (e) => { ta.value = "El diagnostico fallo: " + e; });
     }
 
+    // ----------------------------------------------- identidad visual (ID de usuario)
+    // Pones el ID de un usuario y ESTE cliente te muestra con su nombre, avatar, banner y
+    // etiqueta. Es solo visual y local: no cambia tu cuenta, no envia nada y los demas te ven
+    // como siempre. Mantiene tu ID real (permisos, mensajes, voz siguen siendo tuyos); solo se
+    // sustituyen campos cosmeticos. Se apoya en los modulos internos de Discord (webpack), asi
+    // que si Discord los renombra, avisa en el panel en vez de romper nada. Va en try/catch,
+    // se deshace entero con "Quitar" y, si el cliente se cierra justo al aplicarlo, la proxima
+    // vez arranca sin aplicarlo.
+    const FK = { id: null, myId: null, target: null, us: null, cache: new WeakMap(), undo: [], mods: {}, req: null, busy: false };
+    const FK_COSMETIC = ["username", "globalName", "discriminator", "avatar", "banner", "bannerColor", "accentColor", "avatarDecorationData", "publicFlags", "primaryGuild", "clan"];
+    const FK_GUARD = "diavlocord.fake.boot";
+    function wpRequire() {
+        if (FK.req) return FK.req;
+        try {
+            const ch = window.webpackChunkdiscord_app;
+            if (!ch || typeof ch.push !== "function") return null;
+            let req = null;
+            ch.push([[Symbol("dvl")], {}, (r) => { req = r; }]);
+            if (typeof ch.pop === "function") ch.pop();
+            if (req && req.c) FK.req = req;
+        } catch (_) {}
+        return FK.req;
+    }
+    function wpFind(names, tag) {
+        if (FK.mods[tag]) return FK.mods[tag];
+        const req = wpRequire();
+        if (!req || !req.c) return null;
+        const keys = Object.keys(req.c);
+        for (let i = 0; i < keys.length; i++) {
+            let e;
+            try { e = req.c[keys[i]].exports; } catch (_) { continue; }
+            if (!e || e === window || (typeof e !== "object" && typeof e !== "function")) continue;
+            const cands = [e];
+            try {
+                const ks = Object.keys(e);
+                for (let j = 0; j < ks.length && j < 40; j++) {
+                    let v;
+                    try { v = e[ks[j]]; } catch (_) { continue; }
+                    if (v && v !== window && (typeof v === "object" || typeof v === "function")) cands.push(v);
+                }
+            } catch (_) {}
+            for (let j = 0; j < cands.length; j++) {
+                try { if (names.every((n) => typeof cands[j][n] === "function")) { FK.mods[tag] = cands[j]; return cands[j]; } } catch (_) {}
+            }
+        }
+        return null;
+    }
+    function patchProp(obj, name, make) {
+        const own = Object.prototype.hasOwnProperty.call(obj, name);
+        const desc = own ? Object.getOwnPropertyDescriptor(obj, name) : null;
+        const orig = obj[name];
+        try { obj[name] = make(orig); } catch (_) { return false; }
+        if (obj[name] === orig) return false;
+        FK.undo.push(() => { try { if (own) Object.defineProperty(obj, name, desc); else delete obj[name]; } catch (_) {} });
+        return true;
+    }
+    function fakeOf(real) {
+        try {
+            if (!real || !FK.target || real.id !== FK.myId) return real;
+            let f = FK.cache.get(real);
+            if (!f) {
+                f = Object.create(real);
+                FK_COSMETIC.forEach((k) => {
+                    if (k in real || k in FK.target) Object.defineProperty(f, k, { value: FK.target[k], writable: true, configurable: true, enumerable: true });
+                });
+                FK.cache.set(real, f);
+            }
+            return f;
+        } catch (_) { return real; }
+    }
+    function fakeStatus(msg, bad) {
+        window.__dvlFakeStatus = msg;
+        try {
+            const el = document.getElementById("dvl-fake-status");
+            if (el) { el.textContent = msg; el.style.color = bad ? "#e7b36b" : (FK.target ? "#67e29a" : "#9aa0ab"); }
+            const b = document.getElementById("dvl-btn");
+            if (b) b.style.borderColor = FK.target ? "rgba(103,226,154,.7)" : "rgba(232,56,79,.35)";
+        } catch (_) {}
+    }
+    function fakeGuard(on) { try { if (on) localStorage.setItem(FK_GUARD, String(Date.now())); else localStorage.removeItem(FK_GUARD); } catch (_) {} }
+    function fakeAvatarSwap() {
+        if (!FK.target || !FK.target.avatar || !FK.myId) return;
+        const imgs = document.querySelectorAll('img[src*="/avatars/' + FK.myId + '/"]');
+        const re = new RegExp("/avatars/" + FK.myId + "/[A-Za-z0-9_]+");
+        for (let i = 0; i < imgs.length; i++) {
+            const src = imgs[i].getAttribute("src");
+            if (!src) continue;
+            if (!imgs[i].hasAttribute("data-dvl-src")) imgs[i].setAttribute("data-dvl-src", src);
+            imgs[i].setAttribute("src", src.replace(re, "/avatars/" + FK.id + "/" + FK.target.avatar));
+        }
+    }
+    function fakeRemove(quiet, keepSaved) {
+        FK.undo.splice(0).forEach((f) => { try { f(); } catch (_) {} });
+        try {
+            const imgs = document.querySelectorAll("img[data-dvl-src]");
+            for (let i = 0; i < imgs.length; i++) { imgs[i].setAttribute("src", imgs[i].getAttribute("data-dvl-src")); imgs[i].removeAttribute("data-dvl-src"); }
+        } catch (_) {}
+        const us = FK.us;
+        FK.target = null; FK.id = null; FK.cache = new WeakMap();
+        try { if (us && typeof us.emitChange === "function") us.emitChange(); } catch (_) {}
+        fakeGuard(false);
+        if (!keepSaved) { S.fakeId = ""; save(S); }
+        if (!quiet) fakeStatus("Identidad visual quitada. Ya te ves como tu cuenta.", false);
+    }
+    async function fakeApply(raw, fromBoot) {
+        if (FK.busy) return;
+        const id = String(raw || "").trim();
+        if (!/^\d{15,21}$/.test(id)) { fakeStatus("Ese ID no vale: son solo dígitos (17–20).", true); return; }
+        FK.busy = true;
+        try {
+            fakeRemove(true, true);
+            const US = wpFind(["getCurrentUser", "getUser", "getUsers"], "users");
+            if (!US) { fakeStatus("No encuentro el almacén de usuarios de Discord (¿ya cargó, o lo renombró?).", true); return; }
+            const me = US.getCurrentUser();
+            if (!me) { fakeStatus("Discord todavía no cargó tu cuenta. Prueba en unos segundos.", true); return; }
+            if (me.id === id) { fakeStatus("Ese es tu propio ID.", true); return; }
+            fakeStatus("Buscando a ese usuario…", false);
+            let t = null;
+            try { t = US.getUser(id); } catch (_) {}
+            if (!t || !t.username) {
+                const A = wpFind(["getUser", "fetchCurrentUser"], "uactions") || wpFind(["fetchProfile"], "uprofile");
+                try {
+                    if (A && typeof A.getUser === "function") await A.getUser(id);
+                    else if (A && typeof A.fetchProfile === "function") await A.fetchProfile(id, {});
+                } catch (_) {}
+                try { t = US.getUser(id); } catch (_) {}
+            }
+            if (!t || !t.username) { fakeStatus("No pude obtener a ese usuario (¿ID inexistente, o Discord lo rechazó?).", true); return; }
+            FK.us = US; FK.myId = me.id; FK.id = id; FK.target = t; FK.cache = new WeakMap();
+            fakeGuard(true);
+            const h = [];
+            if (patchProp(US, "getCurrentUser", (o) => function () { return fakeOf(o.apply(this, arguments)); })) h.push("tu usuario");
+            if (patchProp(US, "getUser", (o) => function () { return fakeOf(o.apply(this, arguments)); })) h.push("lista de usuarios");
+            const IU = wpFind(["getUserAvatarURL", "getGuildBannerURL"], "icons");
+            if (IU && patchProp(IU, "getUserAvatarURL", (o) => function () {
+                const a = Array.prototype.slice.call(arguments);
+                try {
+                    const u = a[0];
+                    if (u && u.id === FK.myId && FK.target) {
+                        const u2 = Object.create(u);
+                        Object.defineProperty(u2, "id", { value: FK.id });
+                        Object.defineProperty(u2, "avatar", { value: FK.target.avatar });
+                        a[0] = u2;
+                    }
+                } catch (_) {}
+                return o.apply(this, a);
+            })) h.push("avatar");
+            if (h.indexOf("tu usuario") < 0) { fakeRemove(true, true); fakeStatus("Discord no deja sustituir tu usuario aquí (módulo de solo lectura). No se cambió nada.", true); return; }
+            S.fakeId = id; save(S);
+            try { if (typeof US.emitChange === "function") US.emitChange(); } catch (_) {}
+            try { fakeAvatarSwap(); } catch (_) {}
+            const nm = t.globalName || t.username;
+            fakeStatus("Activa: te ves como " + nm + " (" + h.join(", ") + "). Solo lo ves tú." + (h.indexOf("avatar") < 0 ? " El avatar se cambia por otro método." : ""), false);
+            setTimeout(() => fakeGuard(false), 12000);
+        } catch (e) {
+            try { fakeRemove(true, true); } catch (_) {}
+            fakeStatus("Falló y se deshizo todo: " + (e && e.message ? e.message : e), true);
+        } finally { FK.busy = false; }
+    }
+    function fakeBoot() {
+        const id = S.fakeId;
+        if (!id || lcFull()) return;
+        try {
+            const g = Number(localStorage.getItem(FK_GUARD) || 0);
+            if (g && Date.now() - g < 15000) {
+                S.fakeId = ""; save(S); fakeGuard(false);
+                window.__dvlFakeStatus = "Se desactivó solo: el cliente se cerró justo después de aplicarlo la última vez.";
+                return;
+            }
+        } catch (_) {}
+        let tries = 0;
+        const tick = () => {
+            tries++;
+            if (FK.id) return;
+            const US = wpFind(["getCurrentUser", "getUser", "getUsers"], "users");
+            let me = null;
+            try { me = US && US.getCurrentUser(); } catch (_) {}
+            if (me) { fakeApply(id, true); return; }
+            if (tries < 45) setTimeout(tick, 2000);
+        };
+        setTimeout(tick, 3000);
+    }
+    window.__dvlFake = { apply: fakeApply, remove: fakeRemove, state: () => ({ id: FK.id, myId: FK.myId, activo: !!FK.target }) };
+
     function buildPanel() {
         if (document.getElementById("dvl-btn")) return;
         const btn = document.createElement("button");
@@ -861,6 +1045,33 @@
         pop.appendChild(toggleRow("Bajo consumo", "Recorta animaciones y transiciones. Mantiene la CPU baja y plana en reposo. Si algo se ve raro, apágalo.", "lowCpu"));
         pop.appendChild(toggleRow("Arreglo de cámaras", "Corrige cámaras que no cargan en la llamada (Error 2012). Apágalo para comparar.", "videoFix"));
         pop.appendChild(toggleRow("Glass (blur)", "Cristal esmerilado en paneles y menús. Bonito, pero gasta GPU: va contra el bajo consumo.", "glass"));
+        if (!lcFull()) {
+            const fk = document.createElement("div");
+            fk.style.cssText = "margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.05);";
+            fk.innerHTML = '<div style="font-weight:600;color:#f4ede6;font-size:13px;">Identidad visual</div>'
+                + '<div style="color:#9aa0ab;font-size:11px;margin:2px 0 8px;line-height:1.35;">Pon el ID de un usuario y tu cliente te muestra con su nombre y avatar. Solo lo ves tú: los demás te ven como siempre.</div>';
+            const inp = document.createElement("input");
+            inp.type = "text"; inp.inputMode = "numeric"; inp.placeholder = "ID del usuario"; inp.value = S.fakeId || "";
+            inp.style.cssText = "width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:#16161c;color:#f4ede6;font:12px Consolas,monospace;outline:none;";
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex;gap:8px;margin-top:8px;";
+            const ok = document.createElement("button");
+            ok.textContent = "Aplicar";
+            ok.style.cssText = "flex:1;padding:8px;border:none;border-radius:10px;cursor:pointer;background:#e8384f;color:#fff;font-weight:700;font-size:12px;font-family:inherit;";
+            const no = document.createElement("button");
+            no.textContent = "Quitar";
+            no.style.cssText = "flex:1;padding:8px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;background:transparent;color:#f4ede6;font-weight:600;font-size:12px;font-family:inherit;";
+            const st = document.createElement("div");
+            st.id = "dvl-fake-status";
+            st.style.cssText = "margin-top:8px;font-size:11px;line-height:1.35;color:#9aa0ab;";
+            st.textContent = window.__dvlFakeStatus || "";
+            ok.addEventListener("click", () => { fakeApply(inp.value); });
+            no.addEventListener("click", () => { fakeRemove(false); });
+            inp.addEventListener("keydown", (e) => { if (e.key === "Enter") fakeApply(inp.value); e.stopPropagation(); });
+            row.appendChild(ok); row.appendChild(no);
+            fk.appendChild(inp); fk.appendChild(row); fk.appendChild(st);
+            pop.appendChild(fk);
+        }
         // Botón visible para abrir el EQ (por si F4 no llega en algún entorno).
         const eqBtn = document.createElement("button");
         eqBtn.textContent = "🎛  Abrir EQ  (F4)";
@@ -894,6 +1105,7 @@
         if (!document.body) { setTimeout(start, 200); return; }
         applyAll();
         buildPanel();
+        try { fakeBoot(); } catch (_) {}
         if (!window.__dvlObsHooked) {
             window.__dvlObsHooked = true;
             // Vigilante del DOM MUY barato: el churn normal del chat (mensajes nuevos, etc.)
@@ -906,6 +1118,7 @@
                 pending = false;
                 try { brandTitleBar(); } catch (_) {}
                 try { tagShare(); } catch (_) {}
+                try { if (FK.target) fakeAvatarSwap(); } catch (_) {}
                 if (sawEqui) { sawEqui = false; try { renameEquicord(document.body); } catch (_) {} }
             };
             const schedule = () => {
