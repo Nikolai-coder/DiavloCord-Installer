@@ -484,10 +484,17 @@
             if (!/^m=video/.test(sec)) continue;
             const mid = (sec.match(/a=mid:(\S+)/) || [])[1];
             const dir = (sec.match(/a=(sendrecv|sendonly|recvonly|inactive)/) || [])[1];
-            const pts = [], ss = [];
-            sec.replace(/a=rtpmap:(\d+) ([^\r\n\/]+)/g, (_, p, n) => { pts.push(p + ":" + n); return ""; });
+            const names = {}, order = [], fb = {}, ss = [];
+            sec.replace(/a=rtpmap:(\d+) ([^\r\n\/]+)/g, (_, p, n) => { names[p] = n; order.push(p); return ""; });
+            sec.replace(/a=rtcp-fb:(\S+) ([^\r\n]+)/g, (_, p, t) => {
+                const k = t === "nack pli" ? "pli" : t === "ccm fir" ? "fir" : t === "goog-remb" ? "remb" : t === "transport-cc" ? "tcc" : t;
+                (fb[p] = fb[p] || []).push(k);
+                return "";
+            });
             sec.replace(/a=ssrc:(\d+) /g, (_, x) => { if (ss.indexOf(x) < 0) ss.push(x); return ""; });
-            out.push("mid=" + mid + " dir=" + dir + " rtpmap=[" + pts.join(",") + "] ssrc=[" + ss.join(",") + "]");
+            const pts = order.filter((p) => !/^(rtx|red|ulpfec|flexfec)/i.test(names[p]))
+                .map((p) => p + ":" + names[p] + "{" + ((fb[p] || fb["*"] || []).join(",")) + "}");
+            out.push("mid=" + mid + " dir=" + dir + " codecs=[" + pts.join(" ") + "] ssrc=[" + ss.join(",") + "]");
         }
         return out;
     }
