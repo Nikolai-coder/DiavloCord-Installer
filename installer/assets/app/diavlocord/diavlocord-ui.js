@@ -498,6 +498,35 @@
         }
         return out;
     }
+    function sdpVideoSections(sdp) {
+        const res = {};
+        if (!sdp || typeof sdp !== "string") return res;
+        const parts = sdp.split(/\r?\nm=/);
+        for (let i = 1; i < parts.length; i++) {
+            const sec = "m=" + parts[i];
+            if (!/^m=video/.test(sec)) continue;
+            const mid = (sec.match(/a=mid:(\S+)/) || [])[1];
+            const names = {}, fmtp = {}, order = [];
+            sec.replace(/a=rtpmap:(\d+) ([^\r\n]+)/g, (_, p, n) => { names[p] = n.split("/")[0]; order.push(p); return ""; });
+            sec.replace(/a=fmtp:(\d+) ([^\r\n]+)/g, (_, p, f) => { fmtp[p] = f; return ""; });
+            res[mid] = { names: names, fmtp: fmtp, order: order };
+        }
+        return res;
+    }
+    function sdpPtCompare(remote, local) {
+        const out = [];
+        const R = sdpVideoSections(remote), Lc = sdpVideoSections(local);
+        Object.keys(R).forEach((mid) => {
+            R[mid].order.forEach((pt) => {
+                if (/^(rtx|red|ulpfec|flexfec)/i.test(R[mid].names[pt])) return;
+                const l = Lc[mid];
+                const lname = l && l.names[pt];
+                out.push("mid=" + mid + " pt=" + pt + " REMOTO=" + R[mid].names[pt] + " [" + (R[mid].fmtp[pt] || "") + "]"
+                    + " | LOCAL=" + (lname ? lname + " [" + (l.fmtp[pt] || "") + "]" : "AUSENTE (este pt no existe en la respuesta)"));
+            });
+        });
+        return out;
+    }
     async function videoDiag() {
         const L = [];
         const add = (t) => L.push(t);
@@ -556,6 +585,8 @@
             try {
                 const rd = pc.remoteDescription && pc.remoteDescription.sdp;
                 sdpVideoSummary(rd).forEach((l) => add("  SDP remoto video: " + l));
+                const ld = pc.localDescription && pc.localDescription.sdp;
+                sdpPtCompare(rd, ld).forEach((l) => add("  COMPARA " + l));
             } catch (e) { add("  sdp fallo: " + e); }
         }
         return L.join("\n");
