@@ -94,6 +94,11 @@ try {
     $s.Save()
     Write-Host "Creado: $lnk"
 
+    $ahorro = Join-Path ([Environment]::GetFolderPath('Desktop')) 'DiavloCord Phoenix (modo ahorro).cmd'
+    $lineas = @('@echo off', 'rem Modo ahorro de RAM. Puede afectar a las camaras de otros: si fallan, usa el acceso directo normal.', 'set DIAVLO_LOWEND=1', ('start "" "' + $exe + '"'))
+    Set-Content -Path $ahorro -Value $lineas -Encoding ASCII
+    Write-Host "Creado: $ahorro"
+
     Paso 'Abriendo DiavloCord Phoenix'
     Start-Process $exe
     Salir 0
