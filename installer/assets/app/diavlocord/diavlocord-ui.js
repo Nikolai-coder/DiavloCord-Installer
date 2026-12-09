@@ -214,6 +214,7 @@
         });
     }
     const stereoOn = () => !!(S && S.stereoVoice);
+    const PCS = (window.__dvlPCs = window.__dvlPCs || []);
     function installStereo() {
         if (window.__dvlStereoHooked) return;
         window.__dvlStereoHooked = true;
@@ -224,6 +225,7 @@
                 const sld = RP.prototype.setLocalDescription;
                 if (typeof sld === "function") {
                     RP.prototype.setLocalDescription = function (desc, ...rest) {
+                        try { if (PCS.indexOf(this) < 0) { PCS.push(this); if (PCS.length > 8) PCS.shift(); } } catch (_) {}
                         try { if (stereoOn() && desc && desc.sdp) desc = { type: desc.type, sdp: patchOpusFmtp(desc.sdp) }; } catch (_) {}
                         try {
                             if (desc && desc.sdp && /m=audio/.test(desc.sdp)) {
@@ -467,6 +469,98 @@
         wrap.appendChild(cb); wrap.appendChild(txt);
         return wrap;
     }
+    // ------------------------------------------- diagnostico de video (camaras que no cargan)
+    // Recoge los codecs de video que ESTE cliente puede decodificar y el estado real de cada
+    // conexion WebRTC (paquetes recibidos vs fotogramas decodificados). Asi se distingue "no
+    // llega video" de "llega pero no se decodifica". Solo lectura: no toca la llamada.
+    // (En Lightcord/Electron la voz y el video van por el motor nativo de Discord: ahi saldran
+    // 0 conexiones y solo se vera la parte de codecs.)
+    async function videoDiag() {
+        const L = [];
+        const add = (t) => L.push(t);
+        add("DiavloCord diag video " + new Date().toISOString());
+        add("UA: " + navigator.userAgent);
+        try { const b = navigator.userAgentData && navigator.userAgentData.brands; if (b) add("Brands: " + b.map((x) => x.brand + " " + x.version).join(", ")); } catch (_) {}
+        add("Nucleos CPU: " + navigator.hardwareConcurrency);
+        try {
+            const caps = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities("video");
+            const names = {};
+            ((caps && caps.codecs) || []).forEach((c) => { names[c.mimeType] = (names[c.mimeType] || 0) + 1; });
+            add("Codecs de video que RECIBE (variantes): " + JSON.stringify(names));
+        } catch (e) { add("getCapabilities fallo: " + e); }
+        try {
+            if (navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
+                const types = ["video/VP8", "video/VP9", "video/H264", "video/H265", "video/AV1"];
+                for (let i = 0; i < types.length; i++) {
+                    try {
+                        const r = await navigator.mediaCapabilities.decodingInfo({ type: "webrtc", video: { contentType: types[i], width: 1280, height: 720, bitrate: 2000000, framerate: 30 } });
+                        add("decodingInfo " + types[i] + ": supported=" + r.supported + " smooth=" + r.smooth + " powerEfficient=" + r.powerEfficient);
+                    } catch (e) { add("decodingInfo " + types[i] + ": error " + (e && e.name)); }
+                }
+            }
+        } catch (_) {}
+        const pcs = PCS.filter((p) => { try { return p.connectionState !== "closed"; } catch (_) { return false; } });
+        add("Conexiones WebRTC vivas: " + pcs.length);
+        for (let i = 0; i < pcs.length; i++) {
+            const pc = pcs[i];
+            try { add("PC#" + i + " conn=" + pc.connectionState + " ice=" + pc.iceConnectionState + " senders=" + pc.getSenders().length + " receivers=" + pc.getReceivers().length); } catch (_) {}
+            try {
+                const st = await pc.getStats();
+                const codecs = {};
+                st.forEach((r) => { if (r.type === "codec") codecs[r.id] = r.mimeType + (r.sdpFmtpLine ? " [" + String(r.sdpFmtpLine).slice(0, 60) + "]" : ""); });
+                st.forEach((r) => {
+                    const kind = r.kind || r.mediaType;
+                    if (r.type === "inbound-rtp" && kind === "video") {
+                        add("  VIDEO ENTRANTE ssrc=" + r.ssrc + " codec=" + (codecs[r.codecId] || r.codecId) + " paquetes=" + r.packetsReceived + " perdidos=" + r.packetsLost
+                            + " framesRecibidos=" + r.framesReceived + " decodificados=" + r.framesDecoded + " descartados=" + r.framesDropped
+                            + " keyframes=" + r.keyFramesDecoded + " pli=" + r.pliCount + " nack=" + r.nackCount + " congelados=" + r.freezeCount
+                            + " decoder=" + r.decoderImplementation + " " + r.frameWidth + "x" + r.frameHeight);
+                    } else if (r.type === "outbound-rtp" && kind === "video") {
+                        add("  VIDEO SALIENTE ssrc=" + r.ssrc + " codec=" + (codecs[r.codecId] || r.codecId) + " enviados=" + r.framesSent + " encoder=" + r.encoderImplementation);
+                    }
+                });
+            } catch (e) { add("  getStats fallo: " + e); }
+        }
+        return L.join("\n");
+    }
+    function showDiag() {
+        let box = document.getElementById("dvl-diag");
+        if (box) box.remove();
+        box = document.createElement("div");
+        box.id = "dvl-diag";
+        box.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;width:min(720px,92vw);"
+            + "background:#0d0d10;border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:16px;box-shadow:0 24px 80px rgba(0,0,0,.7);"
+            + "font-family:inherit;color:#f4ede6;";
+        const ta = document.createElement("textarea");
+        ta.readOnly = true;
+        ta.value = "Midiendo...";
+        ta.style.cssText = "width:100%;height:320px;resize:none;box-sizing:border-box;background:#16161c;color:#d7dae0;border:1px solid rgba(255,255,255,.08);"
+            + "border-radius:12px;padding:10px;font:11px/1.45 Consolas,monospace;";
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:10px;margin-top:12px;align-items:center;";
+        const cp = document.createElement("button");
+        cp.textContent = "Copiar";
+        cp.style.cssText = "padding:9px 16px;border:none;border-radius:10px;cursor:pointer;background:#e8384f;color:#fff;font-weight:700;font-size:13px;font-family:inherit;";
+        const cl = document.createElement("button");
+        cl.textContent = "Cerrar";
+        cl.style.cssText = "padding:9px 16px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;background:transparent;color:#f4ede6;font-weight:600;font-size:13px;font-family:inherit;";
+        const hint = document.createElement("span");
+        hint.style.cssText = "color:#9aa0ab;font-size:11px;";
+        hint.textContent = "Hazlo con la cámara que falla en pantalla y pega el resultado.";
+        cp.addEventListener("click", () => {
+            try { ta.select(); } catch (_) {}
+            let ok = false;
+            try { ok = document.execCommand("copy"); } catch (_) {}
+            if (!ok) { try { navigator.clipboard.writeText(ta.value); ok = true; } catch (_) {} }
+            cp.textContent = ok ? "Copiado" : "Selecciona y Ctrl+C";
+        });
+        cl.addEventListener("click", () => box.remove());
+        row.appendChild(cp); row.appendChild(cl); row.appendChild(hint);
+        box.appendChild(ta); box.appendChild(row);
+        document.body.appendChild(box);
+        videoDiag().then((t) => { ta.value = t; }, (e) => { ta.value = "El diagnostico fallo: " + e; });
+    }
+
     function buildPanel() {
         if (document.getElementById("dvl-btn")) return;
         const btn = document.createElement("button");
@@ -499,6 +593,12 @@
             + "background:#e8384f;color:#fff;font-weight:700;font-size:13px;font-family:inherit;";
         eqBtn.addEventListener("click", function () { if (window.__dvlEqToggle) window.__dvlEqToggle(); else alert("El EQ no está cargado en esta versión. Recompila/actualiza DiavloCord."); });
         pop.appendChild(eqBtn);
+        const dgBtn = document.createElement("button");
+        dgBtn.textContent = "🔍  Diagnóstico de vídeo";
+        dgBtn.style.cssText = "width:100%;margin-top:8px;padding:9px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;"
+            + "background:transparent;color:#f4ede6;font-weight:600;font-size:12px;font-family:inherit;";
+        dgBtn.addEventListener("click", showDiag);
+        pop.appendChild(dgBtn);
         btn.addEventListener("click", () => { pop.style.display = pop.style.display === "none" ? "block" : "none"; });
         document.body.appendChild(btn);
         document.body.appendChild(pop);
