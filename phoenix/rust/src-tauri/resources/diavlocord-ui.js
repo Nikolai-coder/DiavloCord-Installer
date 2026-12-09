@@ -97,14 +97,45 @@
         if (el.textContent !== LOWCPU_CSS) el.textContent = LOWCPU_CSS;
     }
 
+    // UI de compartir pantalla: redondeada, futurista y minimalista. Solo funciona de verdad
+    // en el cliente Electron (el selector de compartir es HTML propio de Discord). Son retoques
+    // seguros (bordes redondeados + acento), no rompen el layout. Las clases de Discord cambian,
+    // por eso van por "contiene" y con reserva amplia a modales/popouts.
+    const SHARE_ID = "diavlocord-share";
+    const SHARE_CSS = [
+        /* carcasa del modal de Go Live / compartir */
+        "[class*='goLiveModal'],[class*='applicationStreaming'],[class*='modalCarousel'],[class*='screenshareInstructions']{",
+        "  border-radius:24px !important;overflow:hidden !important;}",
+        /* tarjetas de pantalla/ventana a elegir */
+        "[class*='sourceThumbnail'],[class*='desktopSource'],[class*='applicationSource'],[class*='source-'],[class*='Source_']{",
+        "  border-radius:18px !important;overflow:hidden !important;transition:transform .12s ease,outline-color .12s ease !important;",
+        "  outline:1px solid rgba(255,255,255,.06) !important;outline-offset:0 !important;}",
+        "[class*='sourceThumbnail']:hover,[class*='desktopSource']:hover,[class*='applicationSource']:hover,[class*='source-']:hover{",
+        "  outline:2px solid #e8384f !important;outline-offset:2px !important;transform:translateY(-2px) !important;}",
+        /* miniaturas e imágenes dentro de las tarjetas */
+        "[class*='sourceThumbnail'] img,[class*='desktopSource'] img,[class*='sourcePreview'] img,[class*='thumbnail'] video{",
+        "  border-radius:14px !important;}",
+        /* botones del modal, redondeados */
+        "[class*='goLiveModal'] button,[class*='applicationStreaming'] button{border-radius:12px !important;}",
+        /* carcasa genérica de modales/popouts: redondeo suave y limpio */
+        "[class*='modal-'] [class*='root-'],[class*='quickMessage'],[class*='layer-'] [class*='focusLock']{border-radius:20px !important;}"
+    ].join("");
+    function applyShareUI() {
+        let el = document.getElementById(SHARE_ID);
+        if (lcFull()) { if (el) el.remove(); return; }
+        if (!el) { el = document.createElement("style"); el.id = SHARE_ID; (document.head || document.documentElement).appendChild(el); }
+        if (el.textContent !== SHARE_CSS) el.textContent = SHARE_CSS;
+    }
+
     // Glass (blur): cristal esmerilado en superficies flotantes (menús, popouts, modales) y en
     // nuestros propios paneles. Si backdrop-filter no está, solo se ve traslúcido (no rompe nada).
     // OJO: el blur gasta GPU; por eso es opcional y apagado por defecto.
     const GLASS_ID = "diavlocord-glass";
-    const GLASS_CSS = "[class*='menu-'],[class*='popout'],[class*='modal-'],[class*='layerContainer'] [class*='layer'],"
-        + "[class*='tooltip'],#dvl-pop,#dvl-eq{backdrop-filter:blur(20px) saturate(1.25) !important;"
-        + "-webkit-backdrop-filter:blur(20px) saturate(1.25) !important;}"
-        + "[class*='menu-'],[class*='popout'],[class*='modal-'],[class*='tooltip']{background-color:rgba(13,13,16,.70) !important;"
+    // Solo menús contextuales, tooltips y nuestros paneles. NADA de popouts/layers/modales
+    // grandes (antes emborronaba el chat, la lista de miembros, hilos... = "se censura").
+    const GLASS_CSS = "[class*='menu-'][role='menu'],[class*='tooltip'],#dvl-pop,#dvl-eq{"
+        + "backdrop-filter:blur(18px) saturate(1.2) !important;-webkit-backdrop-filter:blur(18px) saturate(1.2) !important;}"
+        + "[class*='menu-'][role='menu'],[class*='tooltip']{background-color:rgba(13,13,16,.72) !important;"
         + "border:1px solid rgba(255,255,255,.08) !important;}"
         + "#dvl-pop,#dvl-eq{background-color:rgba(13,13,16,.78) !important;}";
     function applyGlass() {
@@ -450,6 +481,7 @@
         applyChillTheme();
         applyLowCpu();
         applyGlass();
+        applyShareUI();
         applyEarlyPurge();
         applyVoice();
     }
