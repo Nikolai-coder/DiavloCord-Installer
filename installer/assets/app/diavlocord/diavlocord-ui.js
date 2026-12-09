@@ -20,7 +20,7 @@
     // Sin panel de pago: las features vienen ENCENDIDAS y se pueden apagar desde el
     // botón flotante de abajo. Se guardan en localStorage del propio cliente.
     const KEY = "diavlocord.settings";
-    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false, glass: false };
+    const DEF = { chillTheme: true, rawVoice: true, stereoVoice: true, earlyPurge: true, forceNoiseOff: false, lowCpu: false, glass: false, videoFix: true };
     function load() {
         try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); }
         catch (_) { return Object.assign({}, DEF); }
@@ -215,6 +215,167 @@
     }
     const stereoOn = () => !!(S && S.stereoVoice);
     const PCS = (window.__dvlPCs = window.__dvlPCs || []);
+    // ------------------------------------------- arreglo de camaras (payload types de H264)
+    // Sintoma (Phoenix/WebView2): desde la 2.ª camara de la llamada llegan miles de paquetes pero
+    // no se decodifica ni un fotograma (Discord: Error 2012). El servidor manda H264 con el payload
+    // type 102; el receptor de esa camara se quedo con otro numero (127) y el paquete se descarta
+    // sin pedir keyframe. Dos capas, inertes si no se da ese caso exacto:
+    //  1) al fijar la descripcion REMOTA de un video que este cliente solo recibe, el fmtp de H264 se
+    //     iguala al que la descripcion local ya usa para ese mismo payload type (evita que Chrome
+    //     lo vea como un codec distinto y renumere);
+    //  2) al fijar/crear la descripcion LOCAL, en una seccion de video solo-recepcion cuyo H264 no usa
+    //     el payload type que declaro el remoto, se renumera a ese (y se quita su rtx, que el
+    //     servidor no usa).
+    // Si Chrome rechazase la version modificada, se reintenta con la original. Apagable desde el
+    // panel ("Arreglo de camaras") o con window.__dvlNoVideoFix = true. Cada aplicacion queda
+    // anotada en window.__dvlVF y en el historial SDP del diagnostico.
+    const vfOn = () => !(S && S.videoFix === false) && !window.__dvlNoVideoFix;
+    const VF = (window.__dvlVF = window.__dvlVF || { remoteFmtp: 0, localPT: 0, errores: 0, ultimo: "" });
+    const SDPLOG = (window.__dvlSdpLog = window.__dvlSdpLog || []);
+    function sdpSplit(sdp) {
+        const eol = sdp.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+        const secs = [[]];
+        sdp.split(eol).forEach((l) => { if (l.indexOf("m=") === 0) secs.push([l]); else secs[secs.length - 1].push(l); });
+        return { eol: eol, secs: secs };
+    }
+    const sdpJoin = (o) => o.secs.map((x) => x.join(o.eol)).join(o.eol);
+    function secInfo(sec) {
+        const i = { kind: (sec[0].match(/^m=(\w+)/) || [])[1], mid: undefined, dir: "sendrecv", names: {}, fmtp: {}, order: [], apt: {} };
+        for (let k = 0; k < sec.length; k++) {
+            const l = sec[k];
+            let m;
+            if ((m = l.match(/^a=rtpmap:(\d+) ([^\/\s]+)/))) { i.names[m[1]] = m[2]; i.order.push(m[1]); }
+            else if ((m = l.match(/^a=fmtp:(\d+) (.*)$/))) { i.fmtp[m[1]] = m[2]; const a = m[2].match(/apt=(\d+)/); if (a) i.apt[m[1]] = a[1]; }
+            else if ((m = l.match(/^a=(sendrecv|sendonly|recvonly|inactive)\s*$/))) i.dir = m[1];
+            else if ((m = l.match(/^a=mid:(\S+)/))) i.mid = m[1];
+        }
+        return i;
+    }
+    const isVideoSec = (sec) => sec.length > 0 && sec[0].indexOf("m=video") === 0;
+    function localDescs(pc) {
+        const r = [];
+        ["pendingLocalDescription", "currentLocalDescription"].forEach((k) => { try { const d = pc[k]; if (d && d.sdp) r.push(d.sdp); } catch (_) {} });
+        return r;
+    }
+    function sdpBrief(sdp) {
+        const out = [];
+        if (!sdp || typeof sdp !== "string") return out;
+        sdpSplit(sdp).secs.forEach((sec) => {
+            if (!isVideoSec(sec)) return;
+            const i = secInfo(sec);
+            const cs = i.order.filter((p) => !/^(rtx|red|ulpfec|flexfec)$/i.test(i.names[p])).map((p) => {
+                let x = p + ":" + i.names[p];
+                if (i.names[p] === "H264") { const f = i.fmtp[p] || ""; x += "{" + ((f.match(/profile-level-id=(\w+)/) || [])[1] || "?") + (/x-google-max-bitrate/.test(f) ? ",mb" : "") + "}"; }
+                return x;
+            });
+            out.push("mid=" + i.mid + " " + i.dir + " [" + cs.join(" ") + "]");
+        });
+        return out;
+    }
+    function sdpLog(tag, sdp) {
+        SDPLOG.push({ t: new Date().toISOString().slice(11, 23), tag: tag, v: sdpBrief(sdp) });
+        if (SDPLOG.length > 40) SDPLOG.shift();
+    }
+    // 1) remoto -> iguala el fmtp de H264 al del lado local
+    function fixRemoteVideoFmtp(pc, sdp) {
+        if (typeof sdp !== "string" || sdp.indexOf("H264") < 0) return sdp;
+        const loc = {}, locDir = {};
+        localDescs(pc).forEach((d) => sdpSplit(d).secs.forEach((sec) => {
+            if (!isVideoSec(sec)) return;
+            const i = secInfo(sec);
+            if (i.mid !== undefined && locDir[i.mid] === undefined) locDir[i.mid] = i.dir;
+            i.order.forEach((p) => { if (i.names[p] === "H264" && i.fmtp[p] !== undefined && loc[p] === undefined) loc[p] = i.fmtp[p]; });
+        }));
+        if (!Object.keys(loc).length) return sdp;
+        const o = sdpSplit(sdp);
+        let n = 0;
+        o.secs.forEach((sec) => {
+            if (!isVideoSec(sec)) return;
+            const i = secInfo(sec);
+            const solo = i.dir === "sendonly" || i.dir === "inactive" || locDir[i.mid] === "recvonly";
+            if (!solo) return;
+            for (let k = 0; k < sec.length; k++) {
+                const m = sec[k].match(/^a=fmtp:(\d+) (.*)$/);
+                if (!m || i.names[m[1]] !== "H264" || loc[m[1]] === undefined || loc[m[1]] === m[2]) continue;
+                sec[k] = "a=fmtp:" + m[1] + " " + loc[m[1]];
+                n++;
+            }
+        });
+        if (!n) return sdp;
+        VF.remoteFmtp += n;
+        VF.ultimo = "remoto: " + n + " fmtp de H264 igualados al local";
+        return sdpJoin(o);
+    }
+    // 2) local -> el H264 de las secciones solo-recepcion usa el payload type que declaro el remoto
+    function remoteH264Pt(pc) {
+        let d;
+        try { d = pc.pendingRemoteDescription || pc.currentRemoteDescription; } catch (_) {}
+        if (!d || !d.sdp) return null;
+        let P = null;
+        const secs = sdpSplit(d.sdp).secs;
+        for (let k = 0; k < secs.length; k++) {
+            if (!isVideoSec(secs[k])) continue;
+            const i = secInfo(secs[k]);
+            const h = i.order.filter((p) => i.names[p] === "H264");
+            if (!h.length) continue;
+            if (P === null) P = h[0]; else if (P !== h[0]) return null;
+        }
+        return P;
+    }
+    function alignLocalVideoPT(pc, sdp) {
+        if (typeof sdp !== "string" || sdp.indexOf("H264") < 0) return sdp;
+        const P = remoteH264Pt(pc);
+        if (!P) return sdp;
+        const o = sdpSplit(sdp);
+        let ref, clash = false;
+        o.secs.forEach((sec) => {
+            if (!sec.length || sec[0].indexOf("m=") !== 0) return;
+            const i = secInfo(sec);
+            if (i.names[P] === "H264") { if (ref === undefined) ref = i.fmtp[P]; }
+            else if (i.names[P] !== undefined) clash = true;
+        });
+        if (clash) return sdp;
+        let n = 0;
+        const done = [];
+        o.secs.forEach((sec) => {
+            if (!isVideoSec(sec)) return;
+            const i = secInfo(sec);
+            if (i.dir !== "recvonly" || i.names[P] !== undefined) return;
+            const h = i.order.filter((p) => i.names[p] === "H264")[0];
+            if (!h) return;
+            const drop = {};
+            Object.keys(i.apt).forEach((rp) => { if (i.apt[rp] === h && i.names[rp] === "rtx") drop[rp] = 1; });
+            const out = [];
+            sec.forEach((l) => {
+                if (l.indexOf("m=") === 0) {
+                    const t = l.split(" ");
+                    out.push(t.slice(0, 3).concat(t.slice(3).filter((p) => !drop[p]).map((p) => (p === h ? P : p))).join(" "));
+                    return;
+                }
+                const m = l.match(/^a=(rtpmap|fmtp|rtcp-fb):(\d+)(.*)$/);
+                if (m) {
+                    if (drop[m[2]]) return;
+                    if (m[2] === h) {
+                        if (m[1] === "fmtp" && ref !== undefined) out.push("a=fmtp:" + P + " " + ref);
+                        else out.push("a=" + m[1] + ":" + P + m[3]);
+                        return;
+                    }
+                }
+                out.push(l);
+            });
+            sec.length = 0;
+            out.forEach((x) => sec.push(x));
+            n++;
+            done.push("mid=" + i.mid + " " + h + "->" + P);
+        });
+        if (!n) return sdp;
+        VF.localPT += n;
+        VF.ultimo = "local: " + done.join(", ");
+        return sdpJoin(o);
+    }
+    window.__dvlVFfn = { alignLocalVideoPT: alignLocalVideoPT, fixRemoteVideoFmtp: fixRemoteVideoFmtp, sdpBrief: sdpBrief };
+    function regPC(pc) { try { if (PCS.indexOf(pc) < 0) { PCS.push(pc); if (PCS.length > 8) PCS.shift(); } } catch (_) {} }
+
     function installStereo() {
         if (window.__dvlStereoHooked) return;
         window.__dvlStereoHooked = true;
@@ -225,15 +386,48 @@
                 const sld = RP.prototype.setLocalDescription;
                 if (typeof sld === "function") {
                     RP.prototype.setLocalDescription = function (desc, ...rest) {
-                        try { if (PCS.indexOf(this) < 0) { PCS.push(this); if (PCS.length > 8) PCS.shift(); } } catch (_) {}
+                        regPC(this);
                         try { if (stereoOn() && desc && desc.sdp) desc = { type: desc.type, sdp: patchOpusFmtp(desc.sdp) }; } catch (_) {}
+                        const base = desc;
+                        let fixed = false;
+                        try {
+                            if (vfOn() && desc && desc.sdp) {
+                                const s2 = alignLocalVideoPT(this, desc.sdp);
+                                if (s2 !== desc.sdp) { desc = { type: desc.type, sdp: s2 }; fixed = true; }
+                            }
+                        } catch (_) {}
+                        try { if (desc && desc.sdp) sdpLog("SLD " + desc.type + (fixed ? " [ARREGLO PT]" : ""), desc.sdp); } catch (_) {}
                         try {
                             if (desc && desc.sdp && /m=audio/.test(desc.sdp)) {
                                 window.__dvlVoiceProof = { stereo: /stereo=1/.test(desc.sdp), ts: Date.now() };
                                 showProof();
                             }
                         } catch (_) {}
-                        return sld.call(this, desc, ...rest);
+                        const pr = sld.call(this, desc, ...rest);
+                        if (fixed && pr && pr.catch) {
+                            return pr.catch((e) => { VF.errores++; VF.ultimo = "SLD con arreglo rechazado (" + e + "): reintento con el original"; return sld.call(this, base, ...rest); });
+                        }
+                        return pr;
+                    };
+                }
+                const srd = RP.prototype.setRemoteDescription;
+                if (typeof srd === "function") {
+                    RP.prototype.setRemoteDescription = function (desc, ...rest) {
+                        regPC(this);
+                        const base = desc;
+                        let fixed = false;
+                        try {
+                            if (vfOn() && desc && desc.sdp) {
+                                const s2 = fixRemoteVideoFmtp(this, desc.sdp);
+                                if (s2 !== desc.sdp) { desc = { type: desc.type, sdp: s2 }; fixed = true; }
+                            }
+                        } catch (_) {}
+                        try { if (desc && desc.sdp) sdpLog("SRD " + desc.type + (fixed ? " [ARREGLO fmtp]" : ""), desc.sdp); } catch (_) {}
+                        const pr = srd.call(this, desc, ...rest);
+                        if (fixed && pr && pr.catch) {
+                            return pr.catch((e) => { VF.errores++; VF.ultimo = "SRD con arreglo rechazado (" + e + "): reintento con el original"; return srd.call(this, base, ...rest); });
+                        }
+                        return pr;
                     };
                 }
                 for (const name of ["createOffer", "createAnswer"]) {
@@ -242,7 +436,14 @@
                     RP.prototype[name] = function (...a) {
                         const pr = orig.apply(this, a);
                         return (pr && pr.then) ? pr.then((d) => {
-                            try { if (stereoOn() && d && d.sdp) return { type: d.type, sdp: patchOpusFmtp(d.sdp) }; } catch (_) {}
+                            try {
+                                if (d && d.sdp) {
+                                    let t = d.sdp;
+                                    if (stereoOn()) t = patchOpusFmtp(t);
+                                    if (vfOn()) t = alignLocalVideoPT(this, t);
+                                    if (t !== d.sdp) return { type: d.type, sdp: t };
+                                }
+                            } catch (_) {}
                             return d;
                         }) : pr;
                     };
@@ -472,7 +673,7 @@
     // ------------------------------------------- diagnostico de video (camaras que no cargan)
     // Recoge los codecs de video que ESTE cliente puede decodificar y el estado real de cada
     // conexion WebRTC (paquetes recibidos vs fotogramas decodificados). Asi se distingue "no
-    // llega video" de "llega pero no se decodifica". Solo lectura: no toca la llamada.
+    // llega video" de "llega pero no se decodifica". El diagnostico es de solo lectura.
     // (En Lightcord/Electron la voz y el video van por el motor nativo de Discord: ahi saldran
     // 0 conexiones y solo se vera la parte de codecs.)
     function sdpVideoSummary(sdp) {
@@ -589,6 +790,11 @@
                 sdpPtCompare(rd, ld).forEach((l) => add("  COMPARA " + l));
             } catch (e) { add("  sdp fallo: " + e); }
         }
+        try {
+            add("ARREGLO camaras: " + (vfOn() ? "ACTIVO" : "APAGADO") + " remotoFmtp=" + VF.remoteFmtp + " localPT=" + VF.localPT + " errores=" + VF.errores + (VF.ultimo ? " ultimo=" + VF.ultimo : ""));
+            add("HISTORIAL SDP (solo secciones de video, " + SDPLOG.length + " negociaciones):");
+            SDPLOG.forEach((e) => { add("  " + e.t + " " + e.tag); e.v.forEach((x) => add("      " + x)); });
+        } catch (e) { add("historial fallo: " + e); }
         return L.join("\n");
     }
     function showDiag() {
@@ -653,6 +859,7 @@
         pop.appendChild(toggleRow("Voz HD estéreo", "Micro en estéreo, 48 kHz y 510 kbps. Se aplica al reconectar a la voz.", "stereoVoice"));
         pop.appendChild(toggleRow("Purga de memoria", "Libera caché a los 60 s sin foco. No toca voz ni cámara.", "earlyPurge"));
         pop.appendChild(toggleRow("Bajo consumo", "Recorta animaciones y transiciones. Mantiene la CPU baja y plana en reposo. Si algo se ve raro, apágalo.", "lowCpu"));
+        pop.appendChild(toggleRow("Arreglo de cámaras", "Corrige cámaras que no cargan en la llamada (Error 2012). Apágalo para comparar.", "videoFix"));
         pop.appendChild(toggleRow("Glass (blur)", "Cristal esmerilado en paneles y menús. Bonito, pero gasta GPU: va contra el bajo consumo.", "glass"));
         // Botón visible para abrir el EQ (por si F4 no llega en algún entorno).
         const eqBtn = document.createElement("button");
