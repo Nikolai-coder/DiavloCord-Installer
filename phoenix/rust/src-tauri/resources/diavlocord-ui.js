@@ -97,34 +97,62 @@
         if (el.textContent !== LOWCPU_CSS) el.textContent = LOWCPU_CSS;
     }
 
-    // UI de compartir pantalla: redondeada, futurista y minimalista. Solo funciona de verdad
-    // en el cliente Electron (el selector de compartir es HTML propio de Discord). Son retoques
-    // seguros (bordes redondeados + acento), no rompen el layout. Las clases de Discord cambian,
-    // por eso van por "contiene" y con reserva amplia a modales/popouts.
+    // UI de compartir pantalla: minimalista, redondeada y limpia. Solo aplica de verdad en el
+    // cliente Electron (el selector es HTML propio de Discord; en Rust/WebView2 es el del
+    // sistema y no se puede tocar). Las clases de Discord son hashes que cambian, asi que NO
+    // dependemos de ellas: detectamos el selector por estructura (un dialogo con pestañas y
+    // miniaturas de pantalla en data:image) y lo marcamos con data-dvl-share / data-dvl-card.
+    // Solo se tocan radios, bordes, sombras y fuentes; los colores de seleccion de Discord
+    // (pestaña activa, tarjeta elegida) se respetan para no romper nada.
     const SHARE_ID = "diavlocord-share";
     const SHARE_CSS = [
-        /* carcasa del modal de Go Live / compartir */
-        "[class*='goLiveModal'],[class*='applicationStreaming'],[class*='modalCarousel'],[class*='screenshareInstructions']{",
-        "  border-radius:24px !important;overflow:hidden !important;}",
-        /* tarjetas de pantalla/ventana a elegir */
-        "[class*='sourceThumbnail'],[class*='desktopSource'],[class*='applicationSource'],[class*='source-'],[class*='Source_']{",
-        "  border-radius:18px !important;overflow:hidden !important;transition:transform .12s ease,outline-color .12s ease !important;",
-        "  outline:1px solid rgba(255,255,255,.06) !important;outline-offset:0 !important;}",
-        "[class*='sourceThumbnail']:hover,[class*='desktopSource']:hover,[class*='applicationSource']:hover,[class*='source-']:hover{",
-        "  outline:2px solid #e8384f !important;outline-offset:2px !important;transform:translateY(-2px) !important;}",
-        /* miniaturas e imágenes dentro de las tarjetas */
-        "[class*='sourceThumbnail'] img,[class*='desktopSource'] img,[class*='sourcePreview'] img,[class*='thumbnail'] video{",
-        "  border-radius:14px !important;}",
-        /* botones del modal, redondeados */
-        "[class*='goLiveModal'] button,[class*='applicationStreaming'] button{border-radius:12px !important;}",
-        /* carcasa genérica de modales/popouts: redondeo suave y limpio */
-        "[class*='modal-'] [class*='root-'],[class*='quickMessage'],[class*='layer-'] [class*='focusLock']{border-radius:20px !important;}"
+        "[data-dvl-share]{border-radius:28px !important;border:1px solid rgba(255,255,255,.07) !important;",
+        "  background-color:rgba(13,13,16,.94) !important;box-shadow:0 28px 90px rgba(0,0,0,.6) !important;overflow:hidden !important;}",
+        "[data-dvl-share] [role='tablist']{border-radius:999px !important;gap:2px !important;}",
+        "[data-dvl-share] [role='tab']{border-radius:999px !important;font-size:13px !important;letter-spacing:.01em !important;}",
+        "[data-dvl-share] button{border-radius:999px !important;}",
+        "[data-dvl-card]{border-radius:20px !important;box-shadow:none !important;transition:transform .15s ease !important;}",
+        "[data-dvl-card]:hover{transform:translateY(-2px) !important;}",
+        "[data-dvl-thumb]{border-radius:16px !important;overflow:hidden !important;",
+        "  outline:1px solid rgba(255,255,255,.06) !important;outline-offset:-1px !important;transition:outline-color .15s ease !important;}",
+        "[data-dvl-card] img,[data-dvl-card] video,[data-dvl-card] canvas{border-radius:16px !important;}",
+        "[data-dvl-card]:hover [data-dvl-thumb]{outline:2px solid #e8384f !important;outline-offset:-2px !important;}",
+        "[data-dvl-share] ::-webkit-scrollbar{width:6px !important;}",
+        "[data-dvl-share] ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12) !important;border-radius:6px !important;}"
     ].join("");
     function applyShareUI() {
         let el = document.getElementById(SHARE_ID);
         if (lcFull()) { if (el) el.remove(); return; }
         if (!el) { el = document.createElement("style"); el.id = SHARE_ID; (document.head || document.documentElement).appendChild(el); }
         if (el.textContent !== SHARE_CSS) el.textContent = SHARE_CSS;
+    }
+    // Marca el selector de pantalla por estructura. Barato: sin dialogo abierto sale en 1 consulta.
+    const THUMB = "img[src^='data:image'],img[src^='blob:']";
+    function tagShare() {
+        if (lcFull()) return;
+        const dlgs = document.querySelectorAll("[role='dialog'],[aria-modal='true']");
+        for (let i = 0; i < dlgs.length; i++) {
+            const dlg = dlgs[i];
+            if (dlg.hasAttribute("data-dvl-share")) continue;
+            if (!dlg.querySelector("[role='tablist']")) continue;
+            const thumbs = dlg.querySelectorAll(THUMB);
+            if (thumbs.length < 1) continue;
+            dlg.setAttribute("data-dvl-share", "1");
+        }
+        const shared = document.querySelectorAll("[data-dvl-share]");
+        for (let i = 0; i < shared.length; i++) {
+            const dlg = shared[i];
+            const thumbs = dlg.querySelectorAll(THUMB);
+            for (let j = 0; j < thumbs.length; j++) {
+                let n = thumbs[j];
+                if (n.closest("[data-dvl-card]")) continue;
+                const maxW = dlg.offsetWidth * 0.85;
+                while (n.parentElement && n.parentElement !== dlg && n.parentElement.offsetWidth <= maxW
+                       && n.parentElement.querySelectorAll(THUMB).length <= 1) n = n.parentElement;
+                if (n !== dlg) n.setAttribute("data-dvl-card", "1");
+                if (thumbs[j].parentElement && thumbs[j].parentElement !== dlg) thumbs[j].parentElement.setAttribute("data-dvl-thumb", "1");
+            }
+        }
     }
 
     // Glass (blur): cristal esmerilado en superficies flotantes (menús, popouts, modales) y en
@@ -502,6 +530,7 @@
             const runPass = () => {
                 pending = false;
                 try { brandTitleBar(); } catch (_) {}
+                try { tagShare(); } catch (_) {}
                 if (sawEqui) { sawEqui = false; try { renameEquicord(document.body); } catch (_) {} }
             };
             const schedule = () => {
