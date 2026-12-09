@@ -475,6 +475,22 @@
     // llega video" de "llega pero no se decodifica". Solo lectura: no toca la llamada.
     // (En Lightcord/Electron la voz y el video van por el motor nativo de Discord: ahi saldran
     // 0 conexiones y solo se vera la parte de codecs.)
+    function sdpVideoSummary(sdp) {
+        const out = [];
+        if (!sdp || typeof sdp !== "string") return out;
+        const parts = sdp.split(/\r?\nm=/);
+        for (let i = 1; i < parts.length; i++) {
+            const sec = "m=" + parts[i];
+            if (!/^m=video/.test(sec)) continue;
+            const mid = (sec.match(/a=mid:(\S+)/) || [])[1];
+            const dir = (sec.match(/a=(sendrecv|sendonly|recvonly|inactive)/) || [])[1];
+            const pts = [], ss = [];
+            sec.replace(/a=rtpmap:(\d+) ([^\r\n\/]+)/g, (_, p, n) => { pts.push(p + ":" + n); return ""; });
+            sec.replace(/a=ssrc:(\d+) /g, (_, x) => { if (ss.indexOf(x) < 0) ss.push(x); return ""; });
+            out.push("mid=" + mid + " dir=" + dir + " rtpmap=[" + pts.join(",") + "] ssrc=[" + ss.join(",") + "]");
+        }
+        return out;
+    }
     async function videoDiag() {
         const L = [];
         const add = (t) => L.push(t);
@@ -511,7 +527,7 @@
                 st.forEach((r) => {
                     const kind = r.kind || r.mediaType;
                     if (r.type === "inbound-rtp" && kind === "video") {
-                        add("  VIDEO ENTRANTE ssrc=" + r.ssrc + " codec=" + (codecs[r.codecId] || r.codecId) + " paquetes=" + r.packetsReceived + " perdidos=" + r.packetsLost
+                        add("  VIDEO ENTRANTE mid=" + r.mid + " ssrc=" + r.ssrc + " codec=" + (codecs[r.codecId] || r.codecId) + " paquetes=" + r.packetsReceived + " perdidos=" + r.packetsLost
                             + " framesRecibidos=" + r.framesReceived + " decodificados=" + r.framesDecoded + " descartados=" + r.framesDropped
                             + " keyframes=" + r.keyFramesDecoded + " pli=" + r.pliCount + " nack=" + r.nackCount + " congelados=" + r.freezeCount
                             + " decoder=" + r.decoderImplementation + " " + r.frameWidth + "x" + r.frameHeight);
@@ -520,6 +536,20 @@
                     }
                 });
             } catch (e) { add("  getStats fallo: " + e); }
+            try {
+                const trs = pc.getTransceivers();
+                for (let k = 0; k < trs.length; k++) {
+                    const t = trs[k], r = t.receiver;
+                    if (!r || !r.track || r.track.kind !== "video") continue;
+                    let cs = "";
+                    try { cs = (r.getParameters().codecs || []).map((c) => c.payloadType + ":" + String(c.mimeType).replace("video/", "")).join(","); } catch (_) {}
+                    add("  TRANSCEPTOR mid=" + t.mid + " dir=" + t.direction + "/" + t.currentDirection + " track=" + r.track.readyState + (r.track.muted ? " muted" : " live") + " codecs=[" + cs + "]");
+                }
+            } catch (e) { add("  transceptores fallo: " + e); }
+            try {
+                const rd = pc.remoteDescription && pc.remoteDescription.sdp;
+                sdpVideoSummary(rd).forEach((l) => add("  SDP remoto video: " + l));
+            } catch (e) { add("  sdp fallo: " + e); }
         }
         return L.join("\n");
     }
